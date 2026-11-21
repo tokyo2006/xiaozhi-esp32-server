@@ -19,7 +19,13 @@ logger = setup_logging()
 
 _HEADER = "以下是过去对话里可能相关的片段（不是当前对话，可能已过时）："
 _FOOTER = "仅供参考：不要主动复述，不要假装记得没提到的事。"
-_GREETINGS = {"你好", "您好", "在吗", "在不在", "嗯", "哈喽", "hello", "hi"}
+_GREETINGS = {
+    "你好", "您好", "你好呀", "您好呀", "你好啊", "在吗", "在不在", "在么",
+    "早上好", "晚上好", "中午好", "下午好", "早安", "晚安",
+    "嗯", "嗯嗯", "哈喽", "hello", "hi", "谢谢", "谢谢你", "好的", "好",
+    "收到", "知道了", "可以吗", "行", "ok", "okay",
+}
+_RECALL_WORDS = ("上次", "之前", "以前", "刚才", "刚刚", "聊过", "聊了", "说过", "记得", "历史", "回忆")
 _TRIM_CHARS = "。！？!?~～,，、 \t\r\n"
 _SUMMARY_PROMPT = (
     "请把下面这段对话压缩成 2~3 句中文备忘，供以后回忆使用。\n"
@@ -81,16 +87,15 @@ class MemoryProvider(MemoryProviderBase):
     # ---------- 身份 ----------
 
     def bind_context(self, role_id, session_id=None, speaker_id=None):
+        # 只记录在本 provider 上；DB 调用一律显式传身份，避免共享实例串数据
         super().bind_context(role_id, session_id, speaker_id)
-        self._store.bind(role_id, session_id, speaker_id)
 
     # ---------- 写入 ----------
 
     def record_turn(self, msgs, session_id=None, role_id=None, speaker_id=None):
         if not msgs:
             return None
-        prev = (self._store.role_id, self._store.session_id, self._store.speaker_id)
-        self._store.bind(role_id or self.role_id, session_id, speaker_id)
+        role = role_id or self.role_id
         try:
             assistant = None
             for msg in reversed(msgs):
@@ -120,9 +125,11 @@ class MemoryProvider(MemoryProviderBase):
                 user_text=user_text,
                 assistant_text=_clean_text(getattr(assistant, "content", None)),
                 speaker_id=speaker_id,
+                role_id=role,
+                session_id=session_id,
             )
-        finally:
-            self._store.bind(*prev)
+        except Exception as exc:
+            logger.bind(tag=TAG).debug(f"归档本轮失败: {exc}")
 
     # ---------- 查询 ----------
 
@@ -131,14 +138,28 @@ class MemoryProvider(MemoryProviderBase):
         if len(query) < self.min_query_chars or _is_greeting(query):
             return ""
 
+        # 在任何阻塞/跨线程调用前捕获本轮身份
+        role_id, session_id, speaker_id = (
+            self.role_id,
+            self.session_id,
+            self.speaker_id,
+        )
+        want_recall = any(word in query for word in _RECALL_WORDS)
+        fallback_days = self.recent_fallback_days
+        if not want_recall and len(query) < 8:
+            fallback_days = 0.0
+
         try:
             hits = self._store.search(
                 query,
                 top_k=self.top_k_turns,
                 half_life_days=self.half_life_days,
                 min_overlap=self.min_token_overlap,
-                recent_fallback_days=self.recent_fallback_days,
+                recent_fallback_days=fallback_days,
                 include_sessions=self.include_session_summary,
+                role_id=role_id,
+                session_id=session_id,
+                speaker_id=speaker_id,
             )
         except Exception as exc:
             logger.bind(tag=TAG).error(f"查询记忆失败: {exc}")
@@ -162,10 +183,11 @@ class MemoryProvider(MemoryProviderBase):
         return body
 
     async def save_memory(self, msgs, session_id=None):
-        if not msgs or not self.role_id:
+        role_id = self.role_id
+        if not msgs or not role_id:
             return None
         try:
-            turn_count = self._archive(msgs, session_id)
+            turn_count = self._archive(msgs, session_id, role_id)
         except Exception as exc:
             logger.bind(tag=TAG).error(f"归档会话失败: {exc}")
             return None
@@ -194,14 +216,12 @@ class MemoryProvider(MemoryProviderBase):
         if not summary:
             return None
 
-        prev = (self._store.role_id, self._store.session_id, self._store.speaker_id)
-        self._store.bind(self.role_id, session_id or self.role_id, None)
         try:
-            self._store.add_session_summary(session_id or self.role_id, summary)
+            self._store.add_session_summary(
+                session_id or role_id, summary, role_id=role_id
+            )
         except Exception as exc:
             logger.bind(tag=TAG).error(f"写入会话备忘失败: {exc}")
-        finally:
-            self._store.bind(*prev)
         return summary
 
     def _maybe_prune(self):
@@ -213,10 +233,8 @@ class MemoryProvider(MemoryProviderBase):
         self._last_prune = now
         self._store.prune(self.retention_days)
 
-    def _archive(self, msgs, session_id) -> int:
+    def _archive(self, msgs, session_id, role_id) -> int:
         """把未入库的轮次补写进去，返回本次会话的有效轮次数。"""
-        prev = (self._store.role_id, self._store.session_id, self._store.speaker_id)
-        self._store.bind(self.role_id, session_id, None)
         turns = 0
         last_user = ""
         try:
@@ -230,9 +248,13 @@ class MemoryProvider(MemoryProviderBase):
                 elif role == "assistant" and text and last_user:
                     turns += 1
                     self._store.add_turn(
-                        getattr(msg, "uniq_id", None), last_user, text
+                        getattr(msg, "uniq_id", None),
+                        last_user,
+                        text,
+                        role_id=role_id,
+                        session_id=session_id,
                     )
                     last_user = ""
-        finally:
-            self._store.bind(*prev)
+        except Exception as exc:
+            logger.bind(tag=TAG).error(f"归档轮次失败: {exc}")
         return turns

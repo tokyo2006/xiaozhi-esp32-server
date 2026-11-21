@@ -41,3 +41,15 @@ def test_duplicate_injection_is_skipped(tmp_path):
     first = asyncio.run(p.query_memory("豆豆"))
     second = asyncio.run(p.query_memory("豆豆"))
     assert first != "" and second == ""
+
+
+def test_acknowledgements_and_short_chat_do_not_inject(tmp_path):
+    p = _p(tmp_path)
+    p.record_turn([_msg("user", "我家金毛叫豆豆"), _msg("assistant", "记住了")], "s1", "dev1")
+    for q in ("你好呀", "早上好", "谢谢", "好的", "嗯嗯", "收到", "知道了", "讲个故事"):
+        assert asyncio.run(p.query_memory(q)) == ""
+
+def test_recall_phrase_still_uses_recent_fallback(tmp_path):
+    p = _p(tmp_path)
+    p.record_turn([_msg("user", "我家金毛叫豆豆"), _msg("assistant", "记住了")], "s1", "dev1")
+    assert asyncio.run(p.query_memory("上次聊了什么")) != ""

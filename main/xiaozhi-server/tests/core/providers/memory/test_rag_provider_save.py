@@ -73,3 +73,25 @@ def test_llm_failure_does_not_raise(tmp_path):
     )
     p.init_memory("dev1", _Bad())
     asyncio.run(p.save_memory([_msg("user", "a"), _msg("assistant", "b")], "s1"))
+
+
+def test_summary_keeps_captured_role_when_other_device_binds(tmp_path):
+    """生成备忘期间另一个连接 bind 不能改变归属。"""
+    p = MemoryProvider(
+        {"db_path": str(tmp_path / "m.db"), "summary_min_turns": 1}, None
+    )
+    p.init_memory("devA", None)
+
+    class _RebindingLLM:
+        def response_no_stream(self, *a, **k):
+            p._store.bind("devB", "sessB")  # 模拟另一个设备连接
+            return "用户养了一只金毛叫豆豆"
+
+    p.set_llm(_RebindingLLM())
+    asyncio.run(
+        p.save_memory([_msg("user", "豆豆是谁"), _msg("assistant", "是金毛")], "sessA")
+    )
+    rows = p._store._conn.execute(
+        "SELECT role_id FROM docs WHERE kind='session'"
+    ).fetchall()
+    assert [r[0] for r in rows] == ["devA"]

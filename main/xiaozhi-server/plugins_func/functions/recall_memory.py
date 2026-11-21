@@ -65,7 +65,7 @@ def _db_path(conn) -> str:
     return path
 
 
-@register_function("recall_memory", RECALL_MEMORY_DESC, ToolType.WAIT)
+@register_function("recall_memory", RECALL_MEMORY_DESC, ToolType.SYSTEM_CTL)
 def recall_memory(conn: "ConnectionHandler", query: str = "", days: int = 0, limit: int = 8):
     limit = max(1, min(int(limit or 8), 20))
     days = max(0.0, float(days or 0))
@@ -92,9 +92,10 @@ def recall_memory(conn: "ConnectionHandler", query: str = "", days: int = 0, lim
 
     if not texts:
         return ActionResponse(
-            action=Action.RESPONSE, result="", response="没有找到相关历史记录。"
+            action=Action.REQLLM, result="没有找到相关历史记录。"
         )
-    body = "\n".join(texts)
+    body = "\n".join(texts)[:300]
     return ActionResponse(
-        action=Action.RESPONSE, result=body, response="我找到这些：\n" + body
+        action=Action.REQLLM,
+        result="以下是历史对话片段，请用口语概括回答，不要逐字念：\n" + body,
     )

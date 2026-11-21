@@ -125,9 +125,10 @@ class Dialogue:
             # 填充记忆：模板有 <memory> 标签就替换，没有就追加
             if memory_str:
                 if "<memory>" in full_prompt:
+                    # 用函数替换：记忆内容里的 \1 / \g<0> 不能被当成替换模板
                     full_prompt = re.sub(
                         r"<memory>.*?</memory>",
-                        f"<memory>\n{memory_str}\n</memory>",
+                        lambda _m: f"<memory>\n{memory_str}\n</memory>",
                         full_prompt,
                         flags=re.DOTALL,
                     )

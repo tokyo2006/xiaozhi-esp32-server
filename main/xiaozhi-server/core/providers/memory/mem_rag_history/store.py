@@ -14,6 +14,7 @@ from .tokenize import fts_match, index_tokens, overlap_count, query_terms
 
 TAG = __name__
 logger = setup_logging()
+_UNSET = object()
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS docs (
@@ -120,8 +121,12 @@ class MemoryStore:
         assistant_text: str,
         speaker_id: str | None = None,
         ts: float | None = None,
+        role_id: str | None = None,
+        session_id=_UNSET,
     ) -> bool:
-        if self._conn is None or not self.role_id or not turn_uid:
+        role_id = role_id or self.role_id
+        session_id = self.session_id if session_id is _UNSET else session_id
+        if self._conn is None or not role_id or not turn_uid:
             return False
         ts = time.time() if ts is None else ts
         text = _format_turn(user_text or "", assistant_text or "", ts)
@@ -133,9 +138,9 @@ class MemoryStore:
                     "(role_id, kind, ref, session_id, ts, speaker_id, text, bigrams, unigrams)"
                     " VALUES (?, 'turn', ?, ?, ?, ?, ?, ?, ?)",
                     (
-                        self.role_id,
+                        role_id,
                         turn_uid,
-                        self.session_id,
+                        session_id,
                         ts,
                         speaker_id,
                         text,
@@ -150,9 +155,14 @@ class MemoryStore:
             return False
 
     def add_session_summary(
-        self, session_id: str, summary: str, ts: float | None = None
+        self,
+        session_id: str,
+        summary: str,
+        ts: float | None = None,
+        role_id: str | None = None,
     ) -> None:
-        if self._conn is None or not self.role_id or not summary:
+        role_id = role_id or self.role_id
+        if self._conn is None or not role_id or not summary:
             return
         ts = time.time() if ts is None else ts
         text = f"[{time.strftime('%m-%d', time.localtime(ts))} 备忘] {summary}"
@@ -163,7 +173,7 @@ class MemoryStore:
                     "INSERT OR IGNORE INTO docs"
                     "(role_id, kind, ref, session_id, ts, speaker_id, text, bigrams, unigrams)"
                     " VALUES (?, 'session', ?, ?, ?, NULL, ?, ?, ?)",
-                    (self.role_id, session_id, session_id, ts, text, bigrams, unigrams),
+                    (role_id, session_id, session_id, ts, text, bigrams, unigrams),
                 )
                 self._conn.commit()
         except Exception as exc:
@@ -180,8 +190,14 @@ class MemoryStore:
         recent_fallback_days: float = 7,
         include_sessions: bool = True,
         since_ts: float | None = None,
+        role_id: str | None = None,
+        session_id=_UNSET,
+        speaker_id: str | None = None,
     ) -> list[str]:
-        if self._conn is None or not self.role_id:
+        role_id = role_id or self.role_id
+        session_id = self.session_id if session_id is _UNSET else session_id
+        speaker_id = speaker_id or self.speaker_id
+        if self._conn is None or not role_id:
             return []
         terms = query_terms(query)
         match = fts_match(terms)
@@ -194,8 +210,8 @@ class MemoryStore:
                     _SELECT_CANDIDATES,
                     {
                         "match": match,
-                        "role_id": self.role_id,
-                        "session": self.session_id,
+                        "role_id": role_id,
+                        "session": session_id,
                         "include_sessions": 1 if include_sessions else 0,
                         "since_ts": since_ts,
                         "limit": max(top_k * 3, 10),
@@ -205,9 +221,10 @@ class MemoryStore:
             logger.bind(tag=TAG).error(f"检索记忆失败: {exc}")
             return []
 
+        required_overlap = 2 if len(terms) >= 6 else min_overlap
         scored = []
         for row in rows:
-            if overlap_count(terms, row["bigrams"]) < min_overlap:
+            if overlap_count(terms, row["bigrams"]) < required_overlap:
                 continue
             age_days = max(0.0, (now - row["ts"]) / 86400.0)
             score = -float(row["rank"]) * (
@@ -215,7 +232,7 @@ class MemoryStore:
             )
             if row["kind"] == "session":
                 score *= 1.15
-            if self.speaker_id and row["speaker_id"] == self.speaker_id:
+            if speaker_id and row["speaker_id"] == speaker_id:
                 score *= 1.3
             scored.append((score, row["text"]))
 
@@ -223,13 +240,19 @@ class MemoryStore:
         results = [text for _, text in scored[:top_k]]
 
         if len(results) < 2 and recent_fallback_days > 0:
-            for text in self.recent(recent_fallback_days, 3):
+            for text in self.recent(
+                recent_fallback_days, 3, role_id=role_id, session_id=session_id
+            ):
                 if text not in results:
                     results.append(text)
         return results[:top_k]
 
-    def recent(self, days: float, limit: int) -> list[str]:
-        if self._conn is None or not self.role_id:
+    def recent(
+        self, days: float, limit: int, role_id: str | None = None, session_id=_UNSET
+    ) -> list[str]:
+        role_id = role_id or self.role_id
+        session_id = self.session_id if session_id is _UNSET else session_id
+        if self._conn is None or not role_id:
             return []
         since = time.time() - max(days, 0) * 86400
         try:
@@ -237,9 +260,9 @@ class MemoryStore:
                 rows = self._conn.execute(
                     _SELECT_RECENT,
                     {
-                        "role_id": self.role_id,
+                        "role_id": role_id,
                         "since": since,
-                        "session": self.session_id,
+                        "session": session_id,
                         "limit": max(limit, 1),
                     },
                 ).fetchall()

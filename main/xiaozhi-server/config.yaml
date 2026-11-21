@@ -286,6 +286,7 @@ Intent:
       - get_weather
       - start_tracking
       - stop_tracking
+      - recall_memory
       - get_news_from_newsnow
       - play_music
   function_call:
@@ -298,6 +299,7 @@ Intent:
       - change_role
       - web_search                  # 联网搜索
       - get_weather
+      - recall_memory               # 回查历史对话
       # - search_from_ragflow
       # - get_news_from_chinanews
       - get_news_from_newsnow
