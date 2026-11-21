@@ -285,7 +285,7 @@ class LocalVoiceprintProvider:
                     # 原声只进内存缓存，供页面录完立即回放，不落盘
                     from core.speaker import enroll_audio
 
-                    enroll_audio.put(token, audio_data)
+                    enroll_audio.put(token, audio_data, enrolled)
             except Exception as exc:
                 logger.bind(tag=TAG).warning(f"写入鸭子录入样本失败: {exc}")
         person_id, name, score = self._store.match(vec, self.threshold)

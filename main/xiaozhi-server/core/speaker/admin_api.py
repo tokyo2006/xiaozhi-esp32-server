@@ -166,10 +166,11 @@ def register_speaker_routes(
 
         token = request.match_info["token"]
         pending = speaker_store.get_pending(token)
+        person_id = pending["person_id"] if pending else enroll_audio.get_person(token)
         return web.json_response(
             {
                 "done": pending is None,
-                "person_id": pending["person_id"] if pending else None,
+                "person_id": person_id,
                 "has_audio": enroll_audio.get(token) is not None,
             }
         )

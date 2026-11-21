@@ -169,3 +169,20 @@ async def test_duck_audio_playback_and_cancel(tmp_path):
         assert (await c.delete(f"/speakers/api/duck-enroll/{token}")).status == 200
         status = await (await c.get(f"/speakers/api/duck-enroll/{token}")).json()
         assert status["done"] is True
+
+
+async def test_duck_status_reports_person_after_consumption(tmp_path):
+    from core.speaker import enroll_audio
+
+    async with await _client(tmp_path) as c:
+        pid = (
+            await (await c.post("/speakers/api/people", json={"name": "爸爸", "description": ""})).json()
+        )["id"]
+        token = (
+            await (await c.post("/speakers/api/duck-enroll", json={"person_id": pid})).json()
+        )["token"]
+        # 模拟 provider 消费任务：pending 删除，但结果缓存记住是谁
+        await c.delete(f"/speakers/api/duck-enroll/{token}")
+        enroll_audio.put(token, _wav(), pid)
+        status = await (await c.get(f"/speakers/api/duck-enroll/{token}")).json()
+        assert status["done"] is True and status["person_id"] == pid
