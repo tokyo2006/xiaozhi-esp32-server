@@ -59,6 +59,7 @@ WHERE docs_fts MATCH :match
   AND d.role_id = :role_id
   AND (:session IS NULL OR d.session_id IS NULL OR d.session_id != :session)
   AND (:include_sessions = 1 OR d.kind != 'session')
+  AND (:since_ts IS NULL OR d.ts >= :since_ts)
 ORDER BY rank
 LIMIT :limit
 """
@@ -178,6 +179,7 @@ class MemoryStore:
         min_overlap: int = 1,
         recent_fallback_days: float = 7,
         include_sessions: bool = True,
+        since_ts: float | None = None,
     ) -> list[str]:
         if self._conn is None or not self.role_id:
             return []
@@ -195,6 +197,7 @@ class MemoryStore:
                         "role_id": self.role_id,
                         "session": self.session_id,
                         "include_sessions": 1 if include_sessions else 0,
+                        "since_ts": since_ts,
                         "limit": max(top_k * 3, 10),
                     },
                 ).fetchall()
