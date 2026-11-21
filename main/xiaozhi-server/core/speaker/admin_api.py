@@ -187,10 +187,8 @@ def register_speaker_routes(
     @guard
     async def cancel_duck_enroll(request: web.Request):
         token = request.match_info["token"]
-        from core.speaker import enroll_audio
-
+        # 只取消未完成的任务；已消费的结果缓存保留，供页面最后一次轮询拿到
         speaker_store.cancel_pending(token)
-        enroll_audio.clear(token)
         return web.json_response({"cancelled": True})
 
     @guard

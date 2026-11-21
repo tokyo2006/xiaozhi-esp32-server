@@ -241,13 +241,22 @@ function finishDuck(personId, token){
 }
 
 async function duckStop(cancel){
+  const token = duckState && duckState.token;
   if(duckState && duckState.timer) clearInterval(duckState.timer);
-  if(cancel && duckState && duckState.token){
-    try{ await api('/speakers/api/duck-enroll/' + duckState.token, {method:'DELETE'}); }catch(e){}
-    log('已取消这次鸭子录音');
-  }
   duckState = null;
   $('duck').textContent = '用鸭子的麦克风录一段';
+  if(!cancel || !token) return;
+  try{
+    // 先看一眼是不是刚好已经录到（用户点结束和识别完成常常同时发生）
+    const st = await api('/speakers/api/duck-enroll/' + token);
+    if(st.done && st.person_id){ finishDuck(st.person_id, token); return; }
+    await api('/speakers/api/duck-enroll/' + token, {method:'DELETE'});
+    // 给服务端 1.5 秒宽限：如果音频已消费，结果缓存还能拿到
+    await new Promise(r => setTimeout(r, 1500));
+    const late = await api('/speakers/api/duck-enroll/' + token);
+    if(late.done && late.person_id){ finishDuck(late.person_id, token); return; }
+    log('已取消这次鸭子录音（说话后请等页面提示"已录入"再结束）');
+  }catch(e){ log('已取消这次鸭子录音'); }
 }
 
 async function duckStart(){
