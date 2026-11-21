@@ -43,6 +43,10 @@ PAGE_HTML = r"""<!doctype html>
       <span class="muted" id="samples"></span>
     </div>
     <div class="row" style="margin-top:6px">
+      <span class="muted">麦克风</span>
+      <select id="mic" style="max-width:280px"></select>
+    </div>
+    <div class="row" style="margin-top:6px">
       <input type="file" id="file" accept=".wav,audio/wav" style="max-width:260px">
       <span class="muted">或上传 WAV 文件（16kHz 单声道最佳）</span>
     </div>
@@ -127,9 +131,25 @@ $('save').onclick = async () => {
   log('已保存，请录 2~3 段（每段 2~6 秒）'); refresh();
 };
 
+async function refreshMics(){
+  if(!canMic) return;
+  try{
+    // 先拿一次权限，否则设备名称是空的
+    const probe = await navigator.mediaDevices.getUserMedia({audio:true});
+    probe.getTracks().forEach(t => t.stop());
+    const devices = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'audioinput');
+    const sel = $('mic');
+    const saved = localStorage.getItem('duck_mic') || '';
+    sel.innerHTML = devices.map(d => `<option value="${d.deviceId}">${esc(d.label || '麦克风')}</option>`).join('');
+    if(saved && devices.some(d => d.deviceId === saved)) sel.value = saved;
+    sel.onchange = () => localStorage.setItem('duck_mic', sel.value);
+  }catch(e){}
+}
+
 async function startRecording(){
   if(!canMic) throw new Error('浏览器禁止在 HTTP 地址录音，请用 HTTPS 或换一种录入方式');
-  mediaStream = await navigator.mediaDevices.getUserMedia({audio:true});
+  const micId = $('mic') && $('mic').value;
+  mediaStream = await navigator.mediaDevices.getUserMedia({audio: micId ? {deviceId:{exact:micId}} : true});
   recorder = new MediaRecorder(mediaStream);
   chunks = [];
   recorder.ondataavailable = e => { if(e.data.size) chunks.push(e.data); };
@@ -254,6 +274,7 @@ if(!canMic){
   $('rec').disabled = true; $('testRec').disabled = true;
   log('当前是 HTTP 局域网地址，浏览器禁止调用麦克风。请改用「用鸭子的麦克风录」或上传 WAV；也可以用 HTTPS 端口打开本页。');
 }
+refreshMics();
 $('file').onchange = async (e) => {
   const f = e.target.files[0]; if(!f) return;
   if(!currentId){ log('先保存成员再上传'); return; }
