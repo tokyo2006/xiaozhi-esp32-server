@@ -60,6 +60,10 @@ class FakeConn:
         self.client_ip = None
 
 
+# 下面三条用例专门验证和风链路，显式指定 provider（默认现在是 open_meteo）
+QWEATHER_PLUGINS = {"get_weather": {"provider": "qweather", "api_key": "k", "api_host": "h"}}
+
+
 # ---------------------------------------------------------------------------
 # 城市查询
 # ---------------------------------------------------------------------------
@@ -200,7 +204,7 @@ async def test_weather_report_keeps_pressure_and_precipitation_in_flow(monkeypat
     )
 
     response = await weather_module.get_weather(
-        FakeConn({"get_weather": {"api_key": "k", "api_host": "h"}}), location="气压测试市"
+        FakeConn(QWEATHER_PLUGINS), location="气压测试市"
     )
 
     assert "气压: 1003百帕" in response.result
@@ -226,7 +230,7 @@ async def test_missing_fxlink_does_not_call_web_fallback(monkeypatch):
     monkeypatch.setattr(weather_module, "fetch_weather_page", fake_page)
 
     response = await weather_module.get_weather(
-        FakeConn({"get_weather": {"api_key": "k", "api_host": "h"}}), location="无链接市"
+        FakeConn(QWEATHER_PLUGINS), location="无链接市"
     )
 
     assert called == []
@@ -242,7 +246,7 @@ async def test_city_not_found_message_does_not_blame_the_place_name(monkeypatch)
     monkeypatch.setattr(weather_module, "fetch_city_info", fake_city_info)
 
     response = await weather_module.get_weather(
-        FakeConn({"get_weather": {"api_key": "k", "api_host": "h"}}), location="随便什么市"
+        FakeConn(QWEATHER_PLUGINS), location="随便什么市"
     )
 
     assert "请确认地点是否正确" not in response.result

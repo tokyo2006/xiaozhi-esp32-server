@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import base64
 import os
+
+import httpx
 
 from aiohttp import web
 
@@ -31,8 +34,22 @@ def _authorized(request: web.Request, vp: dict) -> bool:
     return given == token
 
 
+async def _default_board_record(seconds: float, url: str) -> bytes:
+    async with httpx.AsyncClient(timeout=seconds + 10) as client:
+        response = await client.post(
+            url.rstrip("/") + "/api/voice/record", json={"seconds": seconds}
+        )
+        response.raise_for_status()
+        return base64.b64decode(response.json()["wav_b64"])
+
+
 def register_speaker_routes(
-    app: web.Application, config: dict, *, store=None, embedder=None
+    app: web.Application,
+    config: dict,
+    *,
+    store=None,
+    embedder=None,
+    board_record=None,
 ) -> None:
     vp = _voiceprint_config(config)
     db_path = vp.get("db_path") or "data/chat_memory.db"
@@ -42,6 +59,8 @@ def register_speaker_routes(
     speaker_embedder = embedder or get_embedder(
         resolve_model_path(vp.get("model_path") or DEFAULT_MODEL)
     )
+    duck_url = str(vp.get("duck_url") or "http://192.168.50.116:9527")
+    record_board = board_record or (lambda seconds: _default_board_record(seconds, duck_url))
     threshold = float(vp.get("similarity_threshold", 0.6))
     min_audio_seconds = float(vp.get("min_audio_seconds", 1.2))
 
@@ -140,6 +159,49 @@ def register_speaker_routes(
             {"scores": ranked, "best": best, "threshold": threshold}
         )
 
+
+    @guard
+    async def board_sample(request: web.Request):
+        if not getattr(speaker_embedder, "available", False):
+            return web.json_response(
+                {"error": "声纹模型未安装，请检查 voiceprint.model_path"}, status=503
+            )
+        try:
+            body = await request.json()
+        except Exception:
+            return web.json_response({"error": "invalid json"}, status=400)
+        pid = str(body.get("person_id") or "")
+        if not speaker_store.get_person(pid):
+            return web.json_response({"error": "人物不存在"}, status=404)
+        try:
+            seconds = float(body.get("seconds", 3))
+        except (TypeError, ValueError):
+            seconds = 3.0
+        seconds = max(2.0, min(seconds, 8.0))
+        try:
+            wav = await record_board(seconds)
+        except Exception as exc:
+            return web.json_response(
+                {"error": f"板子录音失败：{exc}"}, status=503
+            )
+        if load_wav(wav, min_audio_seconds) is None:
+            return web.json_response(
+                {"error": "没有录到声音，请靠近鸭子再说一次"}, status=400
+            )
+        vec = speaker_embedder.embed_wav(wav)
+        if vec is None:
+            return web.json_response({"error": "音频无法识别"}, status=400)
+        consistency = speaker_store.best_similarity(pid, vec)
+        speaker_store.add_sample(pid, vec, "duck")
+        person = speaker_store.get_person(pid) or {}
+        return web.json_response(
+            {
+                "samples": person.get("samples", 0),
+                "consistency": consistency,
+                "audio": base64.b64encode(wav).decode(),
+            }
+        )
+
     @guard
     async def page(request: web.Request):
         return web.Response(text=PAGE_HTML, content_type="text/html")
@@ -152,5 +214,6 @@ def register_speaker_routes(
             web.delete("/speakers/api/people/{person_id}", delete_person),
             web.post("/speakers/api/people/{person_id}/samples", add_sample),
             web.post("/speakers/api/identify", identify),
+            web.post("/speakers/api/board-sample", board_sample),
         ]
     )

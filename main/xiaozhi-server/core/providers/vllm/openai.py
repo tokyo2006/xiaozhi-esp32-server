@@ -39,8 +39,22 @@ class VLLMProvider(VLLMProviderBase):
             logger.bind(tag=TAG).error(model_key_msg)
         self.client = openai.OpenAI(api_key=self.api_key, base_url=self.base_url)
 
+    def _key_usable(self) -> bool:
+        """真实 key 必须是可放进 HTTP header 的 ASCII 字符串。"""
+        key = (self.api_key or "").strip()
+        if not key or not key.isascii():
+            return False
+        return not any(marker in key for marker in ("你的", "your_", "YOUR_", "<", "xxx"))
+
     def response(self, question, base64_image):
         question = question + "(请使用中文回复)"
+        # 占位符/空/非 ASCII 的 key 会在 HTTP header 编码阶段抛出
+        # UnicodeEncodeError（'ascii' codec ... position 7-8），对用户毫无意义。
+        # 这里提前给出可操作的错误，避免把编码异常透传到设备端。
+        if not self._key_usable():
+            raise ValueError(
+                "视觉分析模型未配置：请在服务端 VLLM 配置里填写有效的 api_key"
+            )
         try:
             messages = [
                 {

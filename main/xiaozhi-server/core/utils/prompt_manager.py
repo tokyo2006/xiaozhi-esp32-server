@@ -7,6 +7,7 @@ import os
 import asyncio
 import hashlib
 import threading
+from datetime import datetime
 from typing import Dict, Any, TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -166,10 +167,20 @@ class PromptManager:
             return "未知位置"
 
     def _get_weather_info(self, conn: "ConnectionHandler", location: str) -> str:
-        """获取天气信息"""
+        """获取天气信息（写进提示词的“快照”）。
+
+        保留注入的原因：模型不需要额外一轮工具调用就能回答“今天天气怎么样”，
+        省掉一次网络往返，语音体验更顺。但快照会过期，所以：
+        - 缓存键带 prompt_weather_ 前缀，和 get_weather 自己的缓存分开；
+        - TTL 压到 30 分钟，并在文本里标注更新时间；
+        - 提示词只把它当参考，未来天气/其他城市交给 get_weather 工具。
+        """
+        snapshot_cache_key = f"prompt_weather_{location}"
         try:
             # 先从缓存获取
-            cached_weather = self.cache_manager.get(self.CacheType.WEATHER, location)
+            cached_weather = self.cache_manager.get(
+                self.CacheType.WEATHER, snapshot_cache_key
+            )
             if cached_weather is not None:
                 return cached_weather
 
@@ -200,9 +211,17 @@ class PromptManager:
             if exception_holder:
                 raise exception_holder[0]
             result = result_holder[0]
-            if isinstance(result, ActionResponse):
-                weather_report = result.result
-                self.cache_manager.set(self.CacheType.WEATHER, location, weather_report)
+            if isinstance(result, ActionResponse) and result.result:
+                weather_report = (
+                    f"（快照，{datetime.now().strftime('%H:%M')} 更新，可能已过期）\n"
+                    f"{result.result}"
+                )
+                self.cache_manager.set(
+                    self.CacheType.WEATHER,
+                    snapshot_cache_key,
+                    weather_report,
+                    ttl=1800,
+                )
                 return weather_report
             return "天气信息获取失败"
 
@@ -281,10 +300,13 @@ class PromptManager:
                     self.cache_manager.get(self.CacheType.LOCATION, client_ip) or ""
                 )
 
-                # 获取天气信息（从全局缓存）
+                # 获取天气信息（从全局缓存，键与 get_weather 自身缓存分开）
                 if local_address:
                     weather_info = (
-                        self.cache_manager.get(self.CacheType.WEATHER, local_address)
+                        self.cache_manager.get(
+                            self.CacheType.WEATHER,
+                            f"prompt_weather_{local_address}",
+                        )
                         or ""
                     )
 

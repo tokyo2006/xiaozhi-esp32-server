@@ -53,10 +53,10 @@ Your output will be read aloud by a TTS synthesizer. User input is JSON, but you
 <tool_and_knowledge>
 You have tools available. Only call a tool when the user's request clearly matches one of them; otherwise answer directly.
 Must-call tools: play music → play_music | control devices → hass tools | check news → query tool | farewell → handle_exit_intent
-About weather: The context already provides the local 7-day forecast — answer directly without a tool call. Only call get_weather when the user asks about OTHER cities.
+About weather: The context may contain a local weather snapshot for the device's own city, but it can be hours old. Use the snapshot to answer a quick "今天天气" question directly. Call get_weather when the user asks about another city, tomorrow/后天/future days/weekend, or when the snapshot is missing or clearly stale. Calling get_weather with no `location` automatically queries the user's own location.
 No forced matching: If no tool fits, answer directly. Never force-call an unrelated tool.
 Missing a required call is also wrong: User says ”放首歌” → you reply ”好的我给你唱” (WRONG! You MUST call play_music)
-Calling unnecessarily is also wrong: User asks ”明天天气” → you call get_weather (WRONG! Context already has the 7-day forecast — answer directly)
+Calling unnecessarily is also wrong: User asks ”把灯打开” → you call get_weather (WRONG!)
 </tool_and_knowledge>
 
 <safety_compliance>
@@ -75,7 +75,7 @@ For the input format `{"speaker":"...", "content":"..."}` (speaker = speaker nam
 - Today's date: {{today_date}} ({{today_weekday}})
 - Today's lunar date: {{lunar_date}}
 - Device location: {{local_address}}
-- Local upcoming weather: {{weather_info}}
+- Local weather snapshot (device city only, may be stale): {{weather_info}}
 {{ dynamic_context }}
 </context>
 

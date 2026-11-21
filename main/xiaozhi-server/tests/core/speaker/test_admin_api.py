@@ -33,13 +33,14 @@ def _wav(seconds=2.0, amp=3000):
     return buf.getvalue()
 
 
-async def _client(tmp_path, token="", embedder=None):
+async def _client(tmp_path, token="", embedder=None, board_record=None):
     app = web.Application()
     admin.register_speaker_routes(
         app,
         {"db_path": str(tmp_path / "s.db"), "admin_token": token, "similarity_threshold": 0.6},
         store=SpeakerStore(str(tmp_path / "s.db")),
         embedder=embedder or _FakeEmbedder(),
+        board_record=board_record,
     )
     return TestClient(TestServer(app))
 
@@ -119,3 +120,29 @@ async def test_sample_returns_consistency(tmp_path):
         form.add_field("file", _wav(), filename="a.wav", content_type="audio/wav")
         second = await (await c.post(f"/speakers/api/people/{pid}/samples", data=form)).json()
         assert second["consistency"] > 0.99
+
+
+async def test_board_sample_records_via_board_mic(tmp_path):
+    async def fake_board(seconds):
+        return _wav()
+
+    async with await _client(tmp_path, board_record=fake_board) as c:
+        pid = (
+            await (await c.post("/speakers/api/people", json={"name": "爸爸", "description": ""})).json()
+        )["id"]
+        r = await c.post("/speakers/api/board-sample", json={"person_id": pid, "seconds": 3})
+        body = await r.json()
+        assert r.status == 200 and body["samples"] == 1
+        assert body["consistency"] is None and body["audio"]
+
+
+async def test_board_sample_rejects_silence(tmp_path):
+    async def silent_board(seconds):
+        return _wav(amp=0)
+
+    async with await _client(tmp_path, board_record=silent_board) as c:
+        pid = (
+            await (await c.post("/speakers/api/people", json={"name": "爸爸", "description": ""})).json()
+        )["id"]
+        r = await c.post("/speakers/api/board-sample", json={"person_id": pid})
+        assert r.status == 400

@@ -104,9 +104,11 @@ async function refresh(){
       <span class="pill">${p.samples} 段</span></div>
       <div class="row" style="margin-top:10px">
         <button class="ghost" data-act="edit">追加声纹</button>
+        <button class="ghost" data-act="board">用板子麦克风录</button>
         <button class="danger" data-act="del">删除</button>
       </div>`;
     el.querySelector('[data-act=edit]').onclick = () => selectPerson(p);
+    el.querySelector('[data-act=board]').onclick = () => recordFromBoard(p.id);
     el.querySelector('[data-act=del]').onclick = async () => {
       if(!confirm('删除 ' + p.name + ' 及其所有声纹？')) return;
       await api('/speakers/api/people/' + p.id, {method:'DELETE'});
@@ -253,6 +255,25 @@ $('rec').onclick = async () => {
     recTimer = setTimeout(() => { if(recActive) finishEnrollRecording(); }, 10000);
   }catch(e){ log('录音失败：' + e.message); recActive = false; }
 };
+
+async function recordFromBoard(personId){
+  log('正在用板子的麦克风录 3 秒，请现在对着鸭子说话…');
+  try{
+    const res = await api('/speakers/api/board-sample', {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({person_id: personId, seconds: 3})
+    });
+    const bytes = Uint8Array.from(atob(res.audio), c => c.charCodeAt(0));
+    addClip(bytes, '板子录的一段');
+    $('samples').textContent = '已录 ' + res.samples + ' 段';
+    if(res.consistency != null && res.consistency < 0.45){
+      log('这段和已有声纹差别较大（' + res.consistency.toFixed(2) + '），建议重录');
+    }else{
+      log('已用板子录入第 ' + res.samples + ' 段');
+    }
+    refresh();
+  }catch(e){ log('板子录音失败：' + e.message); }
+}
 
 let testRecActive = false;
 let testTimer = null;

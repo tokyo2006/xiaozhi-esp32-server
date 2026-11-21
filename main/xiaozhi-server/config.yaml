@@ -211,6 +211,8 @@ voiceprint:
   speakers: []
   similarity_threshold: 0.60
   model_path: models/speaker/campplus_zh_cn_16k.onnx
+  # 板子录音接口（页面上的“用板子麦克风录”）
+  duck_url: "http://192.168.50.116:9527"
   db_path: data/chat_memory.db
   min_audio_seconds: 1.2
   # 管理页访问口令，留空表示局域网内不校验
