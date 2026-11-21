@@ -108,7 +108,7 @@ async function refresh(){
         <button class="danger" data-act="del">删除</button>
       </div>`;
     el.querySelector('[data-act=edit]').onclick = () => selectPerson(p);
-    el.querySelector('[data-act=board]').onclick = () => recordFromBoard(p.id);
+    el.querySelector('[data-act=board]').onclick = (ev) => recordFromBoard(p.id, ev.currentTarget);
     el.querySelector('[data-act=del]').onclick = async () => {
       if(!confirm('删除 ' + p.name + ' 及其所有声纹？')) return;
       await api('/speakers/api/people/' + p.id, {method:'DELETE'});
@@ -256,12 +256,32 @@ $('rec').onclick = async () => {
   }catch(e){ log('录音失败：' + e.message); recActive = false; }
 };
 
-async function recordFromBoard(personId){
-  log('正在用板子的麦克风录 3 秒，请现在对着鸭子说话…');
+let boardState = null;
+
+async function recordFromBoard(personId, btn){
+  if(boardState){
+    if(boardState.personId !== personId){ log('正在为另一个人录音，请先停止'); return; }
+    return stopBoardRecording();
+  }
   try{
-    const res = await api('/speakers/api/board-sample', {
+    const res = await api('/speakers/api/board-record/start', {
       method:'POST', headers:{'Content-Type':'application/json'},
-      body: JSON.stringify({person_id: personId, seconds: 3})
+      body: JSON.stringify({person_id: personId})
+    });
+    boardState = {token: res.token, personId: personId, btn: btn};
+    btn.textContent = '■ 停止并保存';
+    log('正在用板子的麦克风录音，请现在对着鸭子说话；说完点「停止并保存」');
+  }catch(e){ log('板子开始录音失败：' + e.message); }
+}
+
+async function stopBoardRecording(){
+  if(!boardState) return;
+  const {token, btn, personId} = boardState;
+  if(btn){ btn.disabled = true; btn.textContent = '处理中…'; }
+  try{
+    const res = await api('/speakers/api/board-record/stop', {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({token: token})
     });
     const bytes = Uint8Array.from(atob(res.audio), c => c.charCodeAt(0));
     addClip(bytes, '板子录的一段');
@@ -271,8 +291,8 @@ async function recordFromBoard(personId){
     }else{
       log('已用板子录入第 ' + res.samples + ' 段');
     }
-    refresh();
   }catch(e){ log('板子录音失败：' + e.message); }
+  finally{ boardState = null; refresh(); }
 }
 
 let testRecActive = false;

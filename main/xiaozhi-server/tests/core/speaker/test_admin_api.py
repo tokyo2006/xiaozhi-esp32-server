@@ -33,14 +33,15 @@ def _wav(seconds=2.0, amp=3000):
     return buf.getvalue()
 
 
-async def _client(tmp_path, token="", embedder=None, board_record=None):
+async def _client(tmp_path, token="", embedder=None, board_start=None, board_stop=None):
     app = web.Application()
     admin.register_speaker_routes(
         app,
         {"db_path": str(tmp_path / "s.db"), "admin_token": token, "similarity_threshold": 0.6},
         store=SpeakerStore(str(tmp_path / "s.db")),
         embedder=embedder or _FakeEmbedder(),
-        board_record=board_record,
+        board_start=board_start,
+        board_stop=board_stop,
     )
     return TestClient(TestServer(app))
 
@@ -122,27 +123,39 @@ async def test_sample_returns_consistency(tmp_path):
         assert second["consistency"] > 0.99
 
 
-async def test_board_sample_records_via_board_mic(tmp_path):
-    async def fake_board(seconds):
+async def test_board_record_start_stop_adds_sample(tmp_path):
+    async def fake_start():
+        return None
+
+    async def fake_stop():
         return _wav()
 
-    async with await _client(tmp_path, board_record=fake_board) as c:
+    async with await _client(tmp_path, board_start=fake_start, board_stop=fake_stop) as c:
         pid = (
             await (await c.post("/speakers/api/people", json={"name": "爸爸", "description": ""})).json()
         )["id"]
-        r = await c.post("/speakers/api/board-sample", json={"person_id": pid, "seconds": 3})
+        token = (
+            await (await c.post("/speakers/api/board-record/start", json={"person_id": pid})).json()
+        )["token"]
+        r = await c.post("/speakers/api/board-record/stop", json={"token": token})
         body = await r.json()
         assert r.status == 200 and body["samples"] == 1
         assert body["consistency"] is None and body["audio"]
 
 
-async def test_board_sample_rejects_silence(tmp_path):
-    async def silent_board(seconds):
+async def test_board_record_stop_rejects_silence(tmp_path):
+    async def fake_start():
+        return None
+
+    async def silent_stop():
         return _wav(amp=0)
 
-    async with await _client(tmp_path, board_record=silent_board) as c:
+    async with await _client(tmp_path, board_start=fake_start, board_stop=silent_stop) as c:
         pid = (
             await (await c.post("/speakers/api/people", json={"name": "爸爸", "description": ""})).json()
         )["id"]
-        r = await c.post("/speakers/api/board-sample", json={"person_id": pid})
+        token = (
+            await (await c.post("/speakers/api/board-record/start", json={"person_id": pid})).json()
+        )["token"]
+        r = await c.post("/speakers/api/board-record/stop", json={"token": token})
         assert r.status == 400

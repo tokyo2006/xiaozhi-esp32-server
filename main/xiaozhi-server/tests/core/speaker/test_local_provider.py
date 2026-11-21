@@ -78,7 +78,8 @@ def test_factory_prefers_local(tmp_path):
 
 def test_people_for_prompt_lists_registered_profiles(tmp_path):
     p, store = _provider(tmp_path, _v(1, 0, 0))
-    store.upsert_person("爸爸", "程序员，喜欢美式")
+    pid = store.upsert_person("爸爸", "程序员，喜欢美式")
+    store.add_sample(pid, _v(1, 0, 0), "browser")
     rows = p.people_for_prompt()
     assert rows and rows[0].endswith(",爸爸,程序员，喜欢美式")
 

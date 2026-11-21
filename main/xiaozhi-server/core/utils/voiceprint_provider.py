@@ -262,6 +262,7 @@ class LocalVoiceprintProvider:
             return [
                 f"{row['id']},{row['name']},{row.get('description') or ''}"
                 for row in self._store.list_people()
+                if int(row.get("samples") or 0) > 0
             ]
         except Exception:
             return []
