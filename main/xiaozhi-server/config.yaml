@@ -134,15 +134,24 @@ context_providers:
 
 # 插件的基础配置
 plugins:
-  # 获取天气插件的配置，这里填写你的api_key
-  # 这个密钥是项目共用的key，用多了可能会被限制
-  # 想稳定一点就自行申请替换，每天有1000次免费调用
-  # 申请地址：https://console.qweather.com/#/apps/create-key/over
-  # 申请后通过这个链接可以找到自己的apihost：https://console.qweather.com/setting?lang=zh
+  # 获取天气插件的配置
+  # provider 可选：
+  #   auto（默认）—— Open-Meteo → wttr.in 依次尝试，任一成功即返回（推荐，国内更稳）
+  #   open_meteo  —— 只用 Open-Meteo（免密钥，但国内网络时通时不通）
+  #   wttr        —— 只用 wttr.in（免密钥，国内可达）
+  #   qweather    —— 只用和风天气，必须自备 api_key（仓库原先内置的共用 key 已失效 401）
+  # 视觉跟随服务（vision-tracker 容器）的控制地址
+  duck_tracking:
+    url: "http://192.168.50.189:8099/control"
   get_weather:
+    provider: "auto"
+    # 和风天气 key 留空即禁用和风；需要时到 https://console.qweather.com/#/apps/create-key/over 自行申请
+    api_key: ""
     api_host: "mj7p3y7naa.re.qweatherapi.com"
-    api_key: "a861d0d5e7bf4ee1a83d9a9e4f96d4da"
-    default_location: "广州"
+    # 用户没给地点时查哪里：
+    #   留空（""）→ 按服务器出口公网 IP 定位用户所在地（推荐，跟着部署位置走）
+    #   填城市名  → 固定查该城市，例如 "广州"
+    default_location: ""
   # 获取新闻插件的配置，这里根据需要的新闻类型传入对应的url链接，默认支持社会、科技、财经新闻
   # 更多类型的新闻列表查看 https://www.chinanews.com.cn/rss/
   get_news_from_chinanews:
@@ -248,7 +257,7 @@ selected_module:
   # TTS将根据配置名称对应的type调用实际的TTS适配器
   TTS: EdgeTTS
   # 记忆模块，默认不开启记忆；如果想使用超长记忆，推荐使用mem0ai；如果注重隐私，请使用本地的mem_local_short
-  Memory: nomem
+  Memory: mem_rag_history
   # 意图识别模块开启后，可以播放音乐、控制音量、识别退出指令。
   # 不想开通意图识别，就设置成：nointent
   # 意图识别可使用intent_llm。优点：通用性强，缺点：增加串行前置意图识别模块，会增加处理时间，支持控制音量大小等iot操作
@@ -275,6 +284,8 @@ Intent:
     functions:
       - web_search
       - get_weather
+      - start_tracking
+      - stop_tracking
       - get_news_from_newsnow
       - play_music
   function_call:
@@ -297,6 +308,22 @@ Intent:
       #- hass_play_music
 
 Memory:
+  mem_rag_history:
+    type: mem_rag_history
+    # 本地对话记忆：SQLite + FTS5，自动注入 + recall_memory 工具
+    db_path: data/chat_memory.db
+    top_k_turns: 4
+    max_chars: 700
+    half_life_days: 14
+    min_query_chars: 2
+    include_session_summary: true
+    summary_enabled: true
+    summary_min_turns: 4
+    summary_max_chars: 300
+    llm: ""
+    recent_fallback_days: 7
+    min_token_overlap: 1
+    retention_days: 0
   mem0ai:
     type: mem0ai
     # https://app.mem0.ai/dashboard/api-keys
