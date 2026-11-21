@@ -117,3 +117,12 @@ def test_best_similarity_against_person_samples(tmp_path):
     s.add_sample(pid, _v(1, 0, 0), "browser")
     assert s.best_similarity(pid, _v(0.9, 0.1, 0)) > 0.99
     assert s.best_similarity(pid, _v(0, 1, 0)) < 0.01
+
+
+def test_peek_and_cancel_pending(tmp_path):
+    s = SpeakerStore(str(tmp_path / "s.db"))
+    pid = s.upsert_person("爸爸", "")
+    token = s.set_pending("dev1", pid)
+    assert s.peek_pending_token("dev1") == token
+    assert s.cancel_pending(token) is True
+    assert s.peek_pending_token("dev1") is None

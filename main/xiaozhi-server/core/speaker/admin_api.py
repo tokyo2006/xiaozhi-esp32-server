@@ -162,14 +162,35 @@ def register_speaker_routes(
 
     @guard
     async def duck_enroll_status(request: web.Request):
+        from core.speaker import enroll_audio
+
         token = request.match_info["token"]
         pending = speaker_store.get_pending(token)
         return web.json_response(
             {
                 "done": pending is None,
                 "person_id": pending["person_id"] if pending else None,
+                "has_audio": enroll_audio.get(token) is not None,
             }
         )
+
+    @guard
+    async def duck_enroll_audio(request: web.Request):
+        from core.speaker import enroll_audio
+
+        data = enroll_audio.get(request.match_info["token"])
+        if not data:
+            return web.json_response({"error": "回放已过期"}, status=404)
+        return web.Response(body=data, content_type="audio/wav")
+
+    @guard
+    async def cancel_duck_enroll(request: web.Request):
+        token = request.match_info["token"]
+        from core.speaker import enroll_audio
+
+        speaker_store.cancel_pending(token)
+        enroll_audio.clear(token)
+        return web.json_response({"cancelled": True})
 
     @guard
     async def page(request: web.Request):
@@ -185,5 +206,7 @@ def register_speaker_routes(
             web.post("/speakers/api/identify", identify),
             web.post("/speakers/api/duck-enroll", duck_enroll),
             web.get("/speakers/api/duck-enroll/{token}", duck_enroll_status),
+            web.get("/speakers/api/duck-enroll/{token}/audio", duck_enroll_audio),
+            web.delete("/speakers/api/duck-enroll/{token}", cancel_duck_enroll),
         ]
     )

@@ -101,3 +101,14 @@ def test_people_for_prompt_lists_registered_profiles(tmp_path):
     store.upsert_person("爸爸", "程序员，喜欢美式")
     rows = p.people_for_prompt()
     assert rows and rows[0].endswith(",爸爸,程序员，喜欢美式")
+
+
+def test_duck_enrollment_keeps_audio_for_playback(tmp_path):
+    from core.speaker import enroll_audio
+
+    p, store = _provider(tmp_path, _v(1, 0, 0))
+    pid = store.upsert_person("妈妈", "")
+    token = store.set_pending("dev1", pid)
+    wav = _wav(2.0, amp=3000)
+    asyncio.run(p.identify_speaker_detail(wav, "s1"))
+    assert enroll_audio.get(token) == wav

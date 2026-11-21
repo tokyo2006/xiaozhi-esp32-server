@@ -94,7 +94,7 @@ async function refresh(){
         <button class="danger" data-act="del">删除</button>
       </div>`;
     el.querySelector('[data-act=edit]').onclick = () => selectPerson(p);
-    el.querySelector('[data-act=duck]').onclick = () => duckEnroll(p.id);
+    el.querySelector('[data-act=duck]').onclick = () => { currentId = p.id; duckStart(); };
     el.querySelector('[data-act=del]').onclick = async () => {
       if(!confirm('删除 ' + p.name + ' 及其所有声纹？')) return;
       await api('/speakers/api/people/' + p.id, {method:'DELETE'});
@@ -210,26 +210,64 @@ $('rec').onclick = async () => {
   }catch(e){ log('录音失败：' + e.message); recActive = false; }
 };
 
-async function duckEnroll(personId){
-  const res = await api('/speakers/api/duck-enroll', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({person_id:personId})});
-  log('等一下去喊「小鸭小鸭」，随便说一句话…');
-  const started = Date.now();
-  const timer = setInterval(async () => {
-    try{
-      const st = await api('/speakers/api/duck-enroll/' + res.token);
-      if(st.done){
-        clearInterval(timer);
-        log(st.person_id ? '已从鸭子录入一段（鸭子麦克风录制，不保存原始音频，无法回放）' : '录入超时，请重新点一次');
-        refresh();
-      }
-    }catch(err){ /* 网络抖动，下轮再试 */ }
-    if(Date.now() - started > 130000){
-      clearInterval(timer);
-      log('录入超时，请重新点一次');
-    }
-  }, 2000);
+let duckState = null;
+
+function addAudioUrl(path, label){
+  try{
+    const row = document.createElement('div');
+    row.className = 'row';
+    row.style.marginTop = '8px';
+    row.innerHTML = '<span class="pill">' + esc(label) + '</span>';
+    const audio = document.createElement('audio');
+    audio.controls = true;
+    audio.style.height = '32px';
+    audio.src = url(path);
+    row.appendChild(audio);
+    $('clips').prepend(row);
+  }catch(e){}
 }
-$('duck').onclick = () => currentId ? duckEnroll(currentId) : log('先保存成员');
+
+function finishDuck(personId, token){
+  if(duckState && duckState.timer) clearInterval(duckState.timer);
+  duckState = null;
+  $('duck').textContent = '用鸭子的麦克风录一段';
+  if(personId){
+    log('已从鸭子录入一段');
+    if(token) addAudioUrl('/speakers/api/duck-enroll/' + token + '/audio', '鸭子录的一段');
+    refresh();
+  }else{
+    log('录入超时，请重新点一次');
+  }
+}
+
+async function duckStop(cancel){
+  if(duckState && duckState.timer) clearInterval(duckState.timer);
+  if(cancel && duckState && duckState.token){
+    try{ await api('/speakers/api/duck-enroll/' + duckState.token, {method:'DELETE'}); }catch(e){}
+    log('已取消这次鸭子录音');
+  }
+  duckState = null;
+  $('duck').textContent = '用鸭子的麦克风录一段';
+}
+
+async function duckStart(){
+  if(!currentId){ log('先保存成员'); return; }
+  try{
+    const res = await api('/speakers/api/duck-enroll', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({person_id:currentId})});
+    duckState = {token: res.token, started: Date.now()};
+    $('duck').textContent = '■ 结束录音';
+    log('去喊「小鸭小鸭」，然后说一句话；说完点「结束录音」');
+    duckState.timer = setInterval(async () => {
+      try{
+        const st = await api('/speakers/api/duck-enroll/' + res.token);
+        if(st.done){ finishDuck(st.person_id, res.token); return; }
+      }catch(err){}
+      if(duckState && Date.now() - duckState.started > 130000){ finishDuck(null, null); }
+    }, 2000);
+  }catch(e){ log('创建录音任务失败：' + e.message); duckState = null; }
+}
+
+$('duck').onclick = () => duckState ? duckStop(true) : duckStart();
 $('new').onclick = () => { resetForm(); log('已清空，可以录入新成员'); refresh(); };
 
 let testRecActive = false;

@@ -318,6 +318,37 @@ class SpeakerStore:
             logger.bind(tag=TAG).error(f"读取录音任务失败: {exc}")
             return None
 
+    def peek_pending_token(self, role_id: str) -> str | None:
+        """返回该设备当前待录任务 token（不消费），用于回放归键。"""
+        if self._conn is None or not role_id:
+            return None
+        try:
+            with self._lock:
+                row = self._conn.execute(
+                    "SELECT token FROM pending_enrollments"
+                    " WHERE (role_id=? OR role_id='*') AND expires_at>=?"
+                    " ORDER BY expires_at ASC LIMIT 1",
+                    (role_id, time.time()),
+                ).fetchone()
+            return row["token"] if row else None
+        except Exception as exc:
+            logger.bind(tag=TAG).error(f"读取录音任务失败: {exc}")
+            return None
+
+    def cancel_pending(self, token: str) -> bool:
+        if self._conn is None or not token:
+            return False
+        try:
+            with self._lock:
+                cur = self._conn.execute(
+                    "DELETE FROM pending_enrollments WHERE token=?", (token,)
+                )
+                self._conn.commit()
+                return cur.rowcount > 0
+        except Exception as exc:
+            logger.bind(tag=TAG).error(f"取消录音任务失败: {exc}")
+            return False
+
     def consume_pending(self, role_id: str, embedding, source: str = "duck") -> str | None:
         if self._conn is None or not role_id or embedding is None:
             return None
