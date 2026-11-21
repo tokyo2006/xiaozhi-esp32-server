@@ -213,6 +213,40 @@ class SpeakerStore:
             return (None, None, best_score)
         return (best_id, best_name, best_score)
 
+
+    def rank(self, embedding) -> list[dict]:
+        """返回每个已登记人物的最高相似度，按分数降序。"""
+        if self._conn is None or embedding is None:
+            return []
+        query = _normalize(embedding)
+        if query.size == 0:
+            return []
+        try:
+            with self._lock:
+                rows = self._conn.execute(
+                    """
+                    SELECT s.id, s.name, p.embedding
+                    FROM speaker_samples p JOIN speakers s ON s.id = p.speaker_id
+                    """
+                ).fetchall()
+        except Exception as exc:
+            logger.bind(tag=TAG).error(f"读取声纹样本失败: {exc}")
+            return []
+        best: dict[str, dict] = {}
+        for row in rows:
+            vec = np.frombuffer(row["embedding"], dtype=np.float32)
+            if vec.size != query.size:
+                continue
+            score = float(np.dot(query, vec))
+            entry = best.get(row["id"])
+            if entry is None or score > entry["score"]:
+                best[row["id"]] = {
+                    "id": row["id"],
+                    "name": row["name"],
+                    "score": score,
+                }
+        return sorted(best.values(), key=lambda item: item["score"], reverse=True)
+
     # ---------- “用鸭子录音”待办 ----------
 
     def set_pending(self, role_id: str, person_id: str, ttl: float = 120) -> str:
@@ -255,7 +289,7 @@ class SpeakerStore:
             with self._lock:
                 row = self._conn.execute(
                     "SELECT token, person_id FROM pending_enrollments"
-                    " WHERE role_id=? AND expires_at>=?"
+                    " WHERE (role_id=? OR role_id='*') AND expires_at>=?"
                     " ORDER BY expires_at ASC LIMIT 1",
                     (role_id, now),
                 ).fetchone()

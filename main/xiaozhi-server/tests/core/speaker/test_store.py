@@ -73,3 +73,20 @@ def test_expired_pending_is_ignored(tmp_path):
     pid = s.upsert_person("妈妈", "")
     s.set_pending("dev1", pid, ttl=-1)
     assert s.consume_pending("dev1", _v(1, 0, 0)) is None
+
+
+def test_pending_wildcard_role_is_consumed_by_any_device(tmp_path):
+    s = SpeakerStore(str(tmp_path / "s.db"))
+    pid = s.upsert_person("爸爸", "")
+    s.set_pending("*", pid)
+    assert s.consume_pending("dev-any", _v(1, 0, 0)) == pid
+
+
+def test_rank_returns_per_person_best_scores(tmp_path):
+    s = SpeakerStore(str(tmp_path / "s.db"))
+    a = s.upsert_person("爸爸", "")
+    b = s.upsert_person("妈妈", "")
+    s.add_sample(a, _v(1, 0, 0), "browser")
+    s.add_sample(b, _v(0.8, 0.6, 0), "browser")
+    ranked = s.rank(_v(1, 0, 0))
+    assert ranked[0]["id"] == a and ranked[0]["score"] > ranked[1]["score"]
