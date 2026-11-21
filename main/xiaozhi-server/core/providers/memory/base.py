@@ -9,9 +9,21 @@ class MemoryProviderBase(ABC):
     def __init__(self, config):
         self.config = config
         self.role_id = None
+        self.session_id = None
+        self.speaker_id = None
 
     def set_llm(self, llm):
         self.llm = llm
+
+    def bind_context(self, role_id, session_id=None, speaker_id=None):
+        """Handler 共享 provider 时，每次调用前绑定本轮身份。"""
+        self.role_id = role_id
+        self.session_id = session_id
+        self.speaker_id = speaker_id
+
+    def record_turn(self, msgs, session_id=None, role_id=None, speaker_id=None):
+        """可选钩子：一轮对话完成后归档。默认不记录。"""
+        return None
 
     @abstractmethod
     async def save_memory(self, msgs, session_id=None):
