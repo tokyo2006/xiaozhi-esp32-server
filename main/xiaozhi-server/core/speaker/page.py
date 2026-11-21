@@ -150,18 +150,33 @@ async function startRecording(){
   if(!canMic) throw new Error('浏览器禁止在 HTTP 地址录音，请用 HTTPS 或换一种录入方式');
   const micId = $('mic') && $('mic').value;
   mediaStream = await navigator.mediaDevices.getUserMedia({audio: micId ? {deviceId:{exact:micId}} : true});
-  recorder = new MediaRecorder(mediaStream);
+  const mime = ['audio/webm;codecs=opus','audio/webm','audio/mp4','audio/ogg']
+    .find(m => window.MediaRecorder && MediaRecorder.isTypeSupported(m)) || '';
+  recorder = new MediaRecorder(mediaStream, mime ? {mimeType: mime} : undefined);
   chunks = [];
   recorder.ondataavailable = e => { if(e.data.size) chunks.push(e.data); };
-  recorder.start();
+  recorder.start(200);  // 分片产生数据，避免刚开就停时一片空白
 }
 async function stopRecording(){
-  const blob = await new Promise(resolve => { recorder.onstop = () => resolve(new Blob(chunks, {type: recorder.mimeType})); recorder.stop(); });
+  const blob = await new Promise(resolve => {
+    recorder.onstop = () => resolve(new Blob(chunks, {type: recorder.mimeType}));
+    recorder.stop();
+  });
   mediaStream.getTracks().forEach(t => t.stop());
+  if(blob.size < 800) throw new Error('没有录到声音，请说 2 秒以上再停止');
   const buf = await blob.arrayBuffer();
   const ctx = new AudioContext();
-  const audio = await ctx.decodeAudioData(buf);
-  return encodeWav(downmix16k(audio));
+  let audio;
+  try{
+    audio = await ctx.decodeAudioData(buf);
+  }catch(e){
+    try{ audio = await ctx.decodeAudioData(buf.slice(0)); }
+    catch(e2){ ctx.close(); throw new Error('浏览器无法解码这段录音，请重录（或换 Chrome/Edge）'); }
+  }
+  const samples = downmix16k(audio);
+  ctx.close();
+  if(samples.length < 16000 * 1.2) throw new Error('录音太短，请说满 2 秒以上');
+  return encodeWav(samples);
 }
 function downmix16k(audio){
   const src = audio.getChannelData(0);
