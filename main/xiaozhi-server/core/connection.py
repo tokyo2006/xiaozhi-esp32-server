@@ -43,10 +43,7 @@ from core.providers.tts.dto.dto import ContentType, TTSMessageDTO, SentenceType
 from config.logger import setup_logging, build_module_string, create_connection_logger
 from config.manage_api_client import DeviceNotFoundException, DeviceBindException, generate_and_save_chat_title
 from core.utils.prompt_manager import PromptManager
-from core.utils.voiceprint_provider import (
-    UNKNOWN_SPEAKER_NAME,
-    build_voiceprint_provider,
-)
+from core.utils.voiceprint_provider import VoiceprintProvider, UNKNOWN_SPEAKER_NAME
 from core.utils.util import get_system_error_response
 from core.utils import textUtils
 
@@ -795,15 +792,9 @@ class ConnectionHandler:
         try:
             voiceprint_config = self.config.get("voiceprint", {})
             if voiceprint_config:
-                voiceprint_provider = build_voiceprint_provider(
-                    voiceprint_config, role_id=self.device_id
-                )
+                voiceprint_provider = VoiceprintProvider(voiceprint_config)
                 if voiceprint_provider is not None and voiceprint_provider.enabled:
                     self.voiceprint_provider = voiceprint_provider
-                    if hasattr(voiceprint_provider, "people_for_prompt"):
-                        prompt_cfg = dict(voiceprint_config)
-                        prompt_cfg["speakers"] = voiceprint_provider.people_for_prompt()
-                        self.voiceprint_prompt_config = prompt_cfg
                     self.logger.bind(tag=TAG).info("声纹识别功能已在连接时动态启用")
                 else:
                     self.logger.bind(tag=TAG).debug("声纹识别功能启用但配置不完整")
@@ -1176,7 +1167,7 @@ class ConnectionHandler:
                 llm_responses = self.llm.response_with_functions(
                     self.session_id,
                     self.dialogue.get_llm_dialogue_with_memory(
-                        memory_str, getattr(self, "voiceprint_prompt_config", self.config.get("voiceprint", {})), speaker_for_system
+                        memory_str, self.config.get("voiceprint", {}), speaker_for_system
                     ),
                     functions=functions,
                 )
@@ -1184,7 +1175,7 @@ class ConnectionHandler:
                 llm_responses = self.llm.response(
                     self.session_id,
                     self.dialogue.get_llm_dialogue_with_memory(
-                        memory_str, getattr(self, "voiceprint_prompt_config", self.config.get("voiceprint", {})), speaker_for_system
+                        memory_str, self.config.get("voiceprint", {}), speaker_for_system
                     ),
                 )
         except Exception as e:

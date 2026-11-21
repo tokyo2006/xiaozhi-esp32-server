@@ -13,9 +13,6 @@ server:
   # http服务的端口，用于简单OTA接口(单服务部署)，以及视觉分析接口
   http_port: 8003
   # 声纹管理页的 HTTPS 端口（浏览器麦克风只在 HTTPS/localhost 可用；0 表示关闭）
-  https_port: 8443
-  tls_cert: data/tls/speaker.crt
-  tls_key: data/tls/speaker.key
   # 这个websocket配置是指ota接口向设备发送的websocket地址
   # 如果按默认的写法，ota接口会自动生成websocket地址，并输出在启动日志里，这个地址你可以直接用浏览器访问ota接口确认一下
   # 当你使用docker部署或使用公网部署(使用ssl、域名)时，不一定准确
@@ -206,17 +203,10 @@ plugins:
     api_key: "mk-xxx"
 # 声纹识别配置
 voiceprint:
-  # 本地 CAM++ 声纹（model_path 非空即启用；url 非空则走外部声纹服务）
+  # 声纹识别接口（留空表示不启用）
   url: ""
   speakers: []
-  similarity_threshold: 0.60
-  model_path: models/speaker/campplus_zh_cn_16k.onnx
-  # 板子录音接口（页面上的“用板子麦克风录”）
-  duck_url: "http://192.168.50.116:9527"
-  db_path: data/chat_memory.db
-  min_audio_seconds: 1.2
-  # 管理页访问口令，留空表示局域网内不校验
-  admin_token: ""
+  similarity_threshold: 0.4
 
 # #####################################################################################
 # ################################以下是角色模型配置######################################

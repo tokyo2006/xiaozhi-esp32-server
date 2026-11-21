@@ -155,19 +155,8 @@ class Dialogue:
                                 speakers_info += f"\n- {name}：{description}"
                         except:
                             pass
-                    speakers_info += (
-                        "\n首次回应时用「当前说话人」的称呼打个招呼；"
-                        "同一轮里不要反复叫名字。"
-                        "\n可以结合描述（职业/爱好）自然地回应，但不要逐条复述。"
-                    )
                     speakers_info += "\n</speakers_info>"
                     full_prompt += speakers_info
-                elif voiceprint_config.get("model_path") or voiceprint_config.get("url"):
-                    # 声纹已启用但这轮没认出人：明确禁止猜名字（包括从记忆里推断）
-                    full_prompt += (
-                        "\n<speakers_info>\n当前未识别说话人。不要猜测或称呼具体名字，"
-                        "也不要根据历史记忆推断是谁；正常回答即可。\n</speakers_info>"
-                    )
             except:
                 pass
 
