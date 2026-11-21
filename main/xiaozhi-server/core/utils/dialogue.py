@@ -64,34 +64,43 @@ class Dialogue:
             self.put(Message(role="system", content=new_content))
 
     def _ensure_tool_calls_complete(self, messages: List[Message]) -> List[Message]:
-        """
-        确保所有 tool_calls 都有对应的 tool 响应
-        修复被打断导致的悬空 tool_calls，防止大模型 API 报 400 错误
-        """
-        pending_tool_calls = set()
-        result = []
+        """把工具结果重排成 API 合法的序列。
 
+        严格的服务端（DeepSeek 等）要求：assistant 的 tool_calls 之后必须
+        紧跟每个 id 对应的 tool 消息，中间不能夹 user/assistant 消息。
+        这里按 id 索引 tool 结果，逐个贴回所属的 assistant 消息后面；
+        缺失的补占位、孤儿丢弃。
+        """
+        def tc_id(tc):
+            return tc.get("id") if isinstance(tc, dict) else getattr(tc, "id", None)
+
+        tool_by_id = {}
         for msg in messages:
-            result.append(msg)
+            if msg.role == "tool" and msg.tool_call_id:
+                tool_by_id.setdefault(msg.tool_call_id, msg)
 
+        out = []
+        emitted = set()
+        for msg in messages:
+            if msg.role == "tool":
+                # 工具结果统一在 assistant 之后被贴回；这里全部跳过
+                continue
+            out.append(msg)
             if msg.role == "assistant" and msg.tool_calls:
                 for tc in msg.tool_calls:
-                    tc_id = tc.get("id") if isinstance(tc, dict) else getattr(tc, "id", None)
-                    if tc_id:
-                        pending_tool_calls.add(tc_id)
-
-            elif msg.role == "tool" and msg.tool_call_id:
-                pending_tool_calls.discard(msg.tool_call_id)
-
-        for missing_id in pending_tool_calls:
-            dummy_tool_msg = Message(
-                role="tool",
-                content='{"status": "interrupted", "message": "动作已取消/被打断"}',
-                tool_call_id=missing_id
-            )
-            result.append(dummy_tool_msg)
-
-        return result
+                    tid = tc_id(tc)
+                    if not tid or tid in emitted:
+                        continue
+                    result = tool_by_id.get(tid)
+                    if result is None:
+                        result = Message(
+                            role="tool",
+                            content='{"status": "interrupted", "message": "动作已取消/被打断"}',
+                            tool_call_id=tid,
+                        )
+                    out.append(result)
+                    emitted.add(tid)
+        return out
 
     def get_llm_dialogue_with_memory(
             self, memory_str: str = None, voiceprint_config: dict = None,
@@ -113,14 +122,17 @@ class Dialogue:
                 "{{current_time}}", datetime.now().strftime("%H:%M")
             )
 
-            # 填充记忆
-            if memory_str is not None:
-                full_prompt = re.sub(
-                    r"<memory>.*?</memory>",
-                    f"<memory>\n{memory_str}\n</memory>",
-                    full_prompt,
-                    flags=re.DOTALL,
-                )
+            # 填充记忆：模板有 <memory> 标签就替换，没有就追加
+            if memory_str:
+                if "<memory>" in full_prompt:
+                    full_prompt = re.sub(
+                        r"<memory>.*?</memory>",
+                        f"<memory>\n{memory_str}\n</memory>",
+                        full_prompt,
+                        flags=re.DOTALL,
+                    )
+                else:
+                    full_prompt += f"\n\n<memory>\n{memory_str}\n</memory>"
 
             # 追加说话人信息
             try:

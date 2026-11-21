@@ -1,3 +1,4 @@
+from pathlib import Path
 import os
 import sys
 import copy
@@ -305,6 +306,8 @@ class ConnectionHandler:
                 # 使用线程池异步保存记忆
                 def save_memory_task():
                     try:
+                        if hasattr(self.memory, "bind_context"):
+                            self.memory.bind_context(self.device_id, self.session_id)
                         # 创建新事件循环（避免与主循环冲突）
                         loop = asyncio.new_event_loop()
                         asyncio.set_event_loop(loop)
@@ -660,8 +663,21 @@ class ConnectionHandler:
 
         # 更新上下文信息
         self.prompt_manager.update_context_info(self, self.client_ip)
+        user_prompt = self.config["prompt"]
+        try:
+            _persona_file = Path("data/persona.md")
+            if _persona_file.is_file():
+                _persona_text = _persona_file.read_text(encoding="utf-8").strip()
+                if _persona_text:
+                    user_prompt = (
+                        user_prompt
+                        + "\n\n[用户偏好，长期有效]\n"
+                        + _persona_text
+                    )
+        except OSError:
+            pass
         enhanced_prompt = self.prompt_manager.build_enhanced_prompt(
-            self.config["prompt"],
+            user_prompt,
             self.device_id,
             self.client_ip,
             emoji_enabled=(self.features or {}).get("emoji", True),
@@ -968,37 +984,35 @@ class ConnectionHandler:
             summary_memory=self.config.get("summaryMemory", None),
             save_to_file=not self.read_config_from_api,
         )
+        # Handler 共享同一个 provider 实例，绑定本轮身份避免多设备串数据
+        if hasattr(self.memory, "bind_context"):
+            self.memory.bind_context(self.device_id, self.session_id)
 
         # 获取记忆总结配置
         memory_config = self.config["Memory"]
-        memory_type = self.config["Memory"][self.config["selected_module"]["Memory"]][
-            "type"
-        ]
+        selected_memory = self.config["selected_module"]["Memory"]
+        memory_type = memory_config[selected_memory]["type"]
         # 如果使用 nomen 或 mem_report_only，直接返回
         if memory_type == "nomem" or memory_type == "mem_report_only":
             return
-        # 使用 mem_local_short 模式
-        elif memory_type == "mem_local_short":
-            memory_llm_name = memory_config[self.config["selected_module"]["Memory"]][
-                "llm"
-            ]
-            if memory_llm_name and memory_llm_name in self.config["LLM"]:
-                # 如果配置了专用LLM，则创建独立的LLM实例
-                from core.utils import llm as llm_utils
+        # 任意 provider 都可配置专用总结 LLM（llm 为空则复用主 LLM）
+        memory_llm_name = memory_config[selected_memory].get("llm")
+        if memory_llm_name and memory_llm_name in self.config["LLM"]:
+            # 如果配置了专用LLM，则创建独立的LLM实例
+            from core.utils import llm as llm_utils
 
-                memory_llm_config = self.config["LLM"][memory_llm_name]
-                memory_llm_type = memory_llm_config.get("type", memory_llm_name)
-                memory_llm = llm_utils.create_instance(
-                    memory_llm_type, memory_llm_config
-                )
-                self.logger.bind(tag=TAG).info(
-                    f"为记忆总结创建了专用LLM: {memory_llm_name}, 类型: {memory_llm_type}"
-                )
-                self.memory.set_llm(memory_llm)
-            else:
-                # 否则使用主LLM
-                self.memory.set_llm(self.llm)
-                self.logger.bind(tag=TAG).info("使用主LLM作为意图识别模型")
+            memory_llm_config = self.config["LLM"][memory_llm_name]
+            memory_llm_type = memory_llm_config.get("type", memory_llm_name)
+            memory_llm = llm_utils.create_instance(
+                memory_llm_type, memory_llm_config
+            )
+            self.logger.bind(tag=TAG).info(
+                f"为记忆总结创建了专用LLM: {memory_llm_name}, 类型: {memory_llm_type}"
+            )
+            self.memory.set_llm(memory_llm)
+        else:
+            # 否则使用主LLM
+            self.memory.set_llm(self.llm)
 
     def _initialize_intent(self):
         if self.intent is None:
@@ -1114,6 +1128,13 @@ class ConnectionHandler:
         try:
             # 使用带记忆的对话
             memory_str = None
+            # 共享 provider 每轮前绑定本轮身份（多设备隔离 + 说话人加权）
+            if self.memory is not None and hasattr(self.memory, "bind_context"):
+                self.memory.bind_context(
+                    self.device_id,
+                    self.session_id,
+                    speaker_id=getattr(speaker, "speaker_id", None),
+                )
             # 仅当query非空（代表用户询问）时查询记忆
             if self.memory is not None and query:
                 future = asyncio.run_coroutine_threadsafe(
@@ -1391,6 +1412,16 @@ class ConnectionHandler:
             text_buff = "".join(response_message)
             self.tts.store_tts_text(current_sentence_id, text_buff)
             self.dialogue.put(Message(role="assistant", content=text_buff))
+            if depth == 0 and self.memory is not None:
+                try:
+                    self.memory.record_turn(
+                        self.dialogue.dialogue,
+                        self.session_id,
+                        self.device_id,
+                        speaker_id=getattr(speaker, "speaker_id", None),
+                    )
+                except Exception as exc:
+                    self.logger.bind(tag=TAG).debug(f"归档本轮对话失败: {exc}")
 
         if depth == 0:
             self.tts.tts_text_queue.put(
