@@ -1,0 +1,198 @@
+"""声纹管理页（单文件 HTML + 原生 JS，无构建步骤）。"""
+
+PAGE_HTML = r"""<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>小鸭 · 声纹管理</title>
+<style>
+ :root{color-scheme:light dark}
+ body{font:15px/1.6 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;margin:0;background:#0f1419;color:#e6edf3}
+ header{padding:20px 24px;border-bottom:1px solid #26303a}
+ h1{font-size:20px;margin:0}
+ main{max-width:860px;margin:0 auto;padding:20px 24px 60px}
+ .card{border:1px solid #26303a;border-radius:10px;padding:16px;margin:0 0 14px;background:#151b22}
+ .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+ .grow{flex:1;min-width:220px}
+ .muted{color:#8b98a5;font-size:13px}
+ button{border:1px solid #2f81f7;background:#1f6feb;color:#fff;border-radius:6px;padding:7px 12px;font-size:14px;cursor:pointer}
+ button.ghost{background:transparent;color:#2f81f7}
+ button.danger{background:transparent;border-color:#da3633;color:#ff7b72}
+ button:disabled{opacity:.45;cursor:not-allowed}
+ input,textarea{width:100%;box-sizing:border-box;background:#0d1117;border:1px solid #30363d;border-radius:6px;color:#e6edf3;padding:8px 10px;font:inherit}
+ label{display:block;margin:8px 0 4px;font-size:13px;color:#8b98a5}
+ .pill{display:inline-block;border:1px solid #30363d;border-radius:999px;padding:1px 8px;font-size:12px;color:#8b98a5}
+ #log{white-space:pre-wrap;font-size:13px;color:#8b98a5;margin-top:8px;min-height:20px}
+</style>
+</head>
+<body>
+<header><h1>小鸭 · 声纹管理</h1></header>
+<main>
+  <div id="people"></div>
+  <div class="card">
+    <strong>新增 / 编辑成员</strong>
+    <label>称呼</label><input id="name" placeholder="例如：爸爸">
+    <label>个人信息（职业、爱好、习惯）</label>
+    <textarea id="desc" rows="2" placeholder="例如：程序员，喜欢喝美式，怕辣"></textarea>
+    <div class="row" style="margin-top:10px">
+      <button id="save">保存并开始录音</button>
+      <button id="rec" class="ghost" disabled>● 开始录音</button>
+      <span class="pill" id="recState">未录音</span>
+      <span class="muted" id="samples"></span>
+    </div>
+    <div class="row" style="margin-top:6px">
+      <button id="duck" class="ghost" disabled>用鸭子的麦克风录一段</button>
+      <span class="muted">点完后去喊「小鸭小鸭」说一句话，会从鸭子那边录音</span>
+    </div>
+    <div id="log"></div>
+  </div>
+  <div class="card">
+    <strong>测试识别</strong>
+    <div class="row" style="margin-top:10px">
+      <button id="testRec" class="ghost">● 录一句测试</button>
+      <span class="muted">录完会显示与每个人的相似度，用来校准阈值</span>
+    </div>
+    <div id="scores"></div>
+  </div>
+</main>
+<script>
+const TOKEN = new URLSearchParams(location.search).get('token') || '';
+function url(path){ return path + (TOKEN ? (path.includes('?') ? '&' : '?') + 'token=' + encodeURIComponent(TOKEN) : ''); }
+const $ = (id) => document.getElementById(id);
+let currentId = null;
+let mediaStream = null, recorder = null, chunks = [];
+const log = (m) => { $('log').textContent = m; };
+
+async function api(path, opts){
+  const res = await fetch(url(path), opts);
+  if(!res.ok){ throw new Error((await res.json().catch(()=>({}))).error || res.status); }
+  return res.json();
+}
+
+async function refresh(){
+  const data = await api('/speakers/api/list');
+  const box = $('people');
+  box.innerHTML = '';
+  if(!data.people.length){ box.innerHTML = '<div class="card muted">还没有登记任何人。先创建一个成员，再录 2~3 段声音。</div>'; return; }
+  for(const p of data.people){
+    const el = document.createElement('div');
+    el.className = 'card';
+    el.innerHTML = `<div class="row"><div class="grow"><strong>${esc(p.name)}</strong>
+      <div class="muted">${esc(p.description || '（没有描述）')}</div></div>
+      <span class="pill">${p.samples} 段</span></div>
+      <div class="row" style="margin-top:10px">
+        <button class="ghost" data-act="edit">追加声纹</button>
+        <button class="ghost" data-act="duck">用鸭子录</button>
+        <button class="danger" data-act="del">删除</button>
+      </div>`;
+    el.querySelector('[data-act=edit]').onclick = () => selectPerson(p);
+    el.querySelector('[data-act=duck]').onclick = () => duckEnroll(p.id);
+    el.querySelector('[data-act=del]').onclick = async () => {
+      if(!confirm('删除 ' + p.name + ' 及其所有声纹？')) return;
+      await api('/speakers/api/people/' + p.id, {method:'DELETE'});
+      if(currentId === p.id) resetForm();
+      refresh();
+    };
+    box.appendChild(el);
+  }
+}
+
+function esc(s){ return String(s||'').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function resetForm(){ currentId = null; $('name').value=''; $('desc').value=''; $('rec').disabled=true; $('duck').disabled=true; $('samples').textContent=''; }
+function selectPerson(p){ currentId = p.id; $('name').value=p.name; $('desc').value=p.description||''; $('rec').disabled=false; $('duck').disabled=false; $('samples').textContent = '已录 ' + p.samples + ' 段'; log('正在为 ' + p.name + ' 追加声纹'); }
+
+$('save').onclick = async () => {
+  const name = $('name').value.trim();
+  if(!name){ log('先填称呼'); return; }
+  const body = {name, description:$('desc').value.trim()};
+  if(currentId) body.id = currentId;
+  const res = await api('/speakers/api/people', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)});
+  currentId = res.id; $('rec').disabled=false; $('duck').disabled=false;
+  log('已保存，请录 2~3 段（每段 2~6 秒）'); refresh();
+};
+
+async function startRecording(){
+  mediaStream = await navigator.mediaDevices.getUserMedia({audio:true});
+  recorder = new MediaRecorder(mediaStream);
+  chunks = [];
+  recorder.ondataavailable = e => { if(e.data.size) chunks.push(e.data); };
+  recorder.start();
+}
+async function stopRecording(){
+  const blob = await new Promise(resolve => { recorder.onstop = () => resolve(new Blob(chunks, {type: recorder.mimeType})); recorder.stop(); });
+  mediaStream.getTracks().forEach(t => t.stop());
+  const buf = await blob.arrayBuffer();
+  const ctx = new AudioContext();
+  const audio = await ctx.decodeAudioData(buf);
+  return encodeWav(downmix16k(audio));
+}
+function downmix16k(audio){
+  const src = audio.getChannelData(0);
+  const ratio = audio.sampleRate / 16000;
+  const out = new Float32Array(Math.floor(src.length / ratio));
+  for(let i=0;i<out.length;i++) out[i] = src[Math.floor(i*ratio)];
+  return out;
+}
+function encodeWav(samples){
+  const buf = new ArrayBuffer(44 + samples.length*2), v = new DataView(buf);
+  const str = (o,s) => { for(let i=0;i<s.length;i++) v.setUint8(o+i, s.charCodeAt(i)); };
+  str(0,'RIFF'); v.setUint32(4, 36+samples.length*2, true); str(8,'WAVE'); str(12,'fmt ');
+  v.setUint32(16,16,true); v.setUint16(20,1,true); v.setUint16(22,1,true);
+  v.setUint32(24,16000,true); v.setUint32(28,32000,true); v.setUint16(32,2,true);
+  v.setUint16(34,16,true); str(36,'data'); v.setUint32(40, samples.length*2, true);
+  let o=44; for(const s of samples){ v.setInt16(o, Math.max(-1,Math.min(1,s))*0x7fff, true); o+=2; }
+  return buf;
+}
+async function uploadSample(wav){
+  const fd = new FormData();
+  fd.append('file', new Blob([wav], {type:'audio/wav'}), 'sample.wav');
+  const res = await api('/speakers/api/people/' + currentId + '/samples', {method:'POST', body:fd});
+  $('samples').textContent = '已录 ' + res.samples + ' 段';
+  log('已录入第 ' + res.samples + ' 段');
+  refresh();
+}
+
+$('rec').onclick = async () => {
+  if(!currentId){ log('先保存成员'); return; }
+  $('rec').disabled = true; $('recState').textContent = '录音中…（3~5 秒）';
+  try{
+    await startRecording();
+    await new Promise(r => setTimeout(r, 3500));
+    const wav = await stopRecording();
+    await uploadSample(wav);
+  }catch(e){ log('录音失败：' + e.message); }
+  finally{ $('rec').disabled=false; $('recState').textContent='未录音'; }
+};
+
+async function duckEnroll(personId){
+  const res = await api('/speakers/api/duck-enroll', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({person_id:personId})});
+  log('等一下去喊「小鸭小鸭」，随便说一句话…');
+  const timer = setInterval(async () => {
+    const st = await api('/speakers/api/duck-enroll/' + res.token);
+    if(st.done){ clearInterval(timer); log('已从鸭子录入一段'); refresh(); }
+  }, 2000);
+}
+$('duck').onclick = () => currentId ? duckEnroll(currentId) : log('先保存成员');
+
+$('testRec').onclick = async () => {
+  $('testRec').disabled = true; log('测试录音中…');
+  try{
+    await startRecording();
+    await new Promise(r => setTimeout(r, 3000));
+    const wav = await stopRecording();
+    const fd = new FormData();
+    fd.append('file', new Blob([wav], {type:'audio/wav'}), 'test.wav');
+    const res = await api('/speakers/api/identify', {method:'POST', body:fd});
+    const rows = res.scores.length ? res.scores.map(s => `<div class="row"><span class="grow">${esc(s.name)}</span><span class="pill">${s.score.toFixed(3)}</span></div>`).join('') : '<div class="muted">还没有登记任何人</div>';
+    $('scores').innerHTML = rows + `<div class="muted" style="margin-top:8px">阈值 ${res.threshold}，最佳匹配：${res.best ? esc(res.best.name) : '未知'}</div>`;
+  }catch(e){ log('测试失败：' + e.message); }
+  finally{ $('testRec').disabled = false; }
+};
+
+if(!navigator.mediaDevices){ log('这个浏览器不支持录音，请用 Chrome/Edge/Safari 的较新版本'); }
+refresh();
+</script>
+</body>
+</html>
+"""

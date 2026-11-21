@@ -3,6 +3,7 @@ from aiohttp import web
 from config.logger import setup_logging
 from core.api.ota_handler import OTAHandler
 from core.api.vision_handler import VisionHandler
+from core.speaker.admin_api import register_speaker_routes
 
 TAG = __name__
 
@@ -74,6 +75,9 @@ class SimpleHttpServer:
                         ),
                     ]
                 )
+
+                # 声纹管理页与接口
+                register_speaker_routes(app, self.config)
 
                 # 运行服务
                 runner = web.AppRunner(app)

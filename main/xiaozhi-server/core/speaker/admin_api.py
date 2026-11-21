@@ -9,6 +9,7 @@ from aiohttp import web
 from config.config_loader import get_project_dir
 from config.logger import setup_logging
 from core.speaker.embedder import DEFAULT_MODEL, get_embedder, load_wav, resolve_model_path
+from core.speaker.page import PAGE_HTML
 from core.speaker.store import SpeakerStore
 
 TAG = __name__
@@ -142,8 +143,13 @@ def register_speaker_routes(
             }
         )
 
+    @guard
+    async def page(request: web.Request):
+        return web.Response(text=PAGE_HTML, content_type="text/html")
+
     app.add_routes(
         [
+            web.get("/speakers/", page),
             web.get("/speakers/api/list", list_people),
             web.post("/speakers/api/people", upsert_person),
             web.delete("/speakers/api/people/{person_id}", delete_person),
