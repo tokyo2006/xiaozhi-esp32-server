@@ -1,0 +1,43 @@
+import asyncio
+
+from core.utils.dialogue import Message
+from core.providers.memory.mem_rag_history.mem_rag_history import MemoryProvider
+
+
+def _msg(role, content):
+    return Message(role=role, content=content)
+
+
+def _p(tmp_path, **over):
+    cfg = {"db_path": str(tmp_path / "m.db")}
+    cfg.update(over)
+    p = MemoryProvider(cfg, None)
+    p.bind_context("dev1", "sess-new")
+    return p
+
+
+def test_greeting_returns_empty(tmp_path):
+    p = _p(tmp_path)
+    assert asyncio.run(p.query_memory("你好")) == ""
+
+
+def test_empty_db_returns_empty(tmp_path):
+    p = _p(tmp_path)
+    assert asyncio.run(p.query_memory("我家金毛叫什么")) == ""
+
+
+def test_hit_is_wrapped_and_capped(tmp_path):
+    p = _p(tmp_path, max_chars=120)
+    p.record_turn([_msg("user", "我家金毛叫豆豆"), _msg("assistant", "豆豆真可爱")], "s1", "dev1")
+    out = asyncio.run(p.query_memory("豆豆叫什么"))
+    assert out.startswith("以下是过去对话里可能相关的片段")
+    assert "豆豆" in out
+    assert len(out) <= 120
+
+
+def test_duplicate_injection_is_skipped(tmp_path):
+    p = _p(tmp_path)
+    p.record_turn([_msg("user", "我家金毛叫豆豆"), _msg("assistant", "记住了")], "s1", "dev1")
+    first = asyncio.run(p.query_memory("豆豆"))
+    second = asyncio.run(p.query_memory("豆豆"))
+    assert first != "" and second == ""
