@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import os
+import time
 
 from config.config_loader import get_project_dir
 from config.logger import setup_logging
@@ -20,6 +21,11 @@ _HEADER = "以下是过去对话里可能相关的片段（不是当前对话，
 _FOOTER = "仅供参考：不要主动复述，不要假装记得没提到的事。"
 _GREETINGS = {"你好", "您好", "在吗", "在不在", "嗯", "哈喽", "hello", "hi"}
 _TRIM_CHARS = "。！？!?~～,，、 \t\r\n"
+_SUMMARY_PROMPT = (
+    "请把下面这段对话压缩成 2~3 句中文备忘，供以后回忆使用。\n"
+    "保留：人物、地点、事实、用户偏好、做出的约定、未完成的事项。\n"
+    "不要评价，不要客套，不要编造。仅输出备忘正文。"
+)
 
 
 def _clean_text(text) -> str:
@@ -37,6 +43,19 @@ def _is_greeting(query: str) -> bool:
     return query.strip().strip(_TRIM_CHARS).lower() in _GREETINGS
 
 
+def _dialogue_text(msgs) -> str:
+    lines = []
+    for msg in msgs:
+        if getattr(msg, "is_temporary", False):
+            continue
+        role = getattr(msg, "role", None)
+        text = _clean_text(getattr(msg, "content", None))
+        if not text or role not in ("user", "assistant"):
+            continue
+        lines.append(("用户: " if role == "user" else "小鸭: ") + text)
+    return "\n".join(lines)
+
+
 class MemoryProvider(MemoryProviderBase):
     def __init__(self, config, summary_memory=None):
         super().__init__(config or {})
@@ -52,7 +71,12 @@ class MemoryProvider(MemoryProviderBase):
         self.include_session_summary = bool(cfg.get("include_session_summary", True))
         self.recent_fallback_days = float(cfg.get("recent_fallback_days", 7))
         self.min_token_overlap = int(cfg.get("min_token_overlap", 1))
+        self.summary_enabled = bool(cfg.get("summary_enabled", True))
+        self.summary_min_turns = int(cfg.get("summary_min_turns", 4))
+        self.summary_max_chars = int(cfg.get("summary_max_chars", 300))
+        self.retention_days = float(cfg.get("retention_days", 0))
         self._last_injection = None
+        self._last_prune = 0.0
 
     # ---------- 身份 ----------
 
@@ -138,4 +162,77 @@ class MemoryProvider(MemoryProviderBase):
         return body
 
     async def save_memory(self, msgs, session_id=None):
-        return None
+        if not msgs or not self.role_id:
+            return None
+        try:
+            turn_count = self._archive(msgs, session_id)
+        except Exception as exc:
+            logger.bind(tag=TAG).error(f"归档会话失败: {exc}")
+            return None
+
+        self._maybe_prune()
+
+        if (
+            not self.summary_enabled
+            or self.llm is None
+            or turn_count < self.summary_min_turns
+        ):
+            return None
+
+        transcript = _dialogue_text(msgs)
+        if not transcript:
+            return None
+        summary = ""
+        try:
+            summary = self.llm.response_no_stream(
+                _SUMMARY_PROMPT, transcript, max_tokens=300, temperature=0.3
+            )
+            summary = (summary or "").strip()[: self.summary_max_chars]
+        except Exception as exc:
+            logger.bind(tag=TAG).error(f"生成会话备忘失败: {exc}")
+            return None
+        if not summary:
+            return None
+
+        prev = (self._store.role_id, self._store.session_id, self._store.speaker_id)
+        self._store.bind(self.role_id, session_id or self.role_id, None)
+        try:
+            self._store.add_session_summary(session_id or self.role_id, summary)
+        except Exception as exc:
+            logger.bind(tag=TAG).error(f"写入会话备忘失败: {exc}")
+        finally:
+            self._store.bind(*prev)
+        return summary
+
+    def _maybe_prune(self):
+        if self.retention_days <= 0:
+            return
+        now = time.monotonic()
+        if now - self._last_prune < 3600:
+            return
+        self._last_prune = now
+        self._store.prune(self.retention_days)
+
+    def _archive(self, msgs, session_id) -> int:
+        """把未入库的轮次补写进去，返回本次会话的有效轮次数。"""
+        prev = (self._store.role_id, self._store.session_id, self._store.speaker_id)
+        self._store.bind(self.role_id, session_id, None)
+        turns = 0
+        last_user = ""
+        try:
+            for msg in msgs:
+                if getattr(msg, "is_temporary", False):
+                    continue
+                role = getattr(msg, "role", None)
+                text = _clean_text(getattr(msg, "content", None))
+                if role == "user":
+                    last_user = text
+                elif role == "assistant" and text and last_user:
+                    turns += 1
+                    self._store.add_turn(
+                        getattr(msg, "uniq_id", None), last_user, text
+                    )
+                    last_user = ""
+        finally:
+            self._store.bind(*prev)
+        return turns
