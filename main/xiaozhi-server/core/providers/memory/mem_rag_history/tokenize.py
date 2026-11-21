@@ -71,10 +71,19 @@ def index_tokens(text: str) -> tuple[str, str]:
     return " ".join(_dedupe(bigrams)), " ".join(_dedupe(unigrams))
 
 
+# 高频低信息二字组：只用于查询侧过滤，索引侧照常保留。
+_STOP_TERMS = {
+    "今天", "明天", "昨天", "现在", "刚才", "最近", "我们", "你们", "他们", "她们",
+    "什么", "怎么", "为什么", "这个", "那个", "一个", "一下", "有点", "可以", "没有",
+    "就是", "然后", "但是", "因为", "所以", "知道", "觉得", "时候", "这样", "那样",
+    "真的", "不是", "还是", "已经", "如果", "我的", "你的", "他的", "她的",
+}
+
+
 def query_terms(text: str, limit: int = 24) -> list[str]:
     """把查询词转成用于 FTS MATCH 的词列表。"""
     bigrams, _ = index_tokens(text)
-    return bigrams.split()[:limit]
+    return [t for t in bigrams.split() if t not in _STOP_TERMS][:limit]
 
 
 def fts_match(terms: list[str]) -> str:
