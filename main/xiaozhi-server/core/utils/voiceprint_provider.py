@@ -230,3 +230,60 @@ class VoiceprintProvider:
             logger.bind(tag=TAG).error(f"声纹识别失败: {e}")
             return None
 
+
+
+class LocalVoiceprintProvider:
+    """进程内 CAM++ 声纹识别，不依赖外部 HTTP 服务。"""
+
+    def __init__(self, config, role_id=None, embedder=None, store=None):
+        import os
+
+        from core.speaker.embedder import get_embedder, resolve_model_path
+        from core.speaker.store import SpeakerStore
+        from config.config_loader import get_project_dir
+
+        config = config or {}
+        self.config = config
+        self.role_id = role_id
+        self.threshold = float(config.get("similarity_threshold", 0.6))
+        self.min_audio_seconds = float(config.get("min_audio_seconds", 1.2))
+        self._embedder = embedder or get_embedder(
+            resolve_model_path(config.get("model_path") or "")
+        )
+        db_path = config.get("db_path") or "data/chat_memory.db"
+        if not os.path.isabs(db_path):
+            db_path = os.path.join(get_project_dir(), db_path)
+        self._store = store or SpeakerStore(db_path)
+        self.enabled = bool(getattr(self._embedder, "available", False))
+
+    async def identify_speaker_detail(self, audio_data: bytes, session_id: str):
+        from core.speaker.embedder import load_wav
+
+        if not self.enabled or not audio_data:
+            return None
+        if load_wav(audio_data, self.min_audio_seconds) is None:
+            return None
+        started = time.monotonic()
+        vec = self._embedder.embed_wav(audio_data)
+        if vec is None:
+            return None
+        if self.role_id:
+            try:
+                self._store.consume_pending(self.role_id, vec)
+            except Exception as exc:
+                logger.bind(tag=TAG).warning(f"写入鸭子录入样本失败: {exc}")
+        person_id, name, score = self._store.match(vec, self.threshold)
+        logger.bind(tag=TAG).info(
+            f"本地声纹: id={person_id} score={score:.3f} "
+            f"elapsed_ms={(time.monotonic() - started) * 1000:.1f}"
+        )
+        if person_id:
+            return SpeakerIdentification(person_id, name)
+        return SpeakerIdentification(None, UNKNOWN_SPEAKER_NAME)
+
+
+def build_voiceprint_provider(config, role_id=None):
+    """有 model_path 走本地 CAM++；否则沿用外部声纹服务。"""
+    if (config or {}).get("model_path"):
+        return LocalVoiceprintProvider(config, role_id=role_id)
+    return VoiceprintProvider(config)
