@@ -45,6 +45,10 @@ PAGE_HTML = r"""<!doctype html>
       <button id="duck" class="ghost" disabled>用鸭子的麦克风录一段</button>
       <span class="muted">点完后去喊「小鸭小鸭」说一句话，会从鸭子那边录音</span>
     </div>
+    <div class="row" style="margin-top:6px">
+      <input type="file" id="file" accept=".wav,audio/wav" style="max-width:260px">
+      <span class="muted">或上传 WAV 文件（16kHz 单声道最佳）</span>
+    </div>
     <div id="log"></div>
   </div>
   <div class="card">
@@ -113,6 +117,7 @@ $('save').onclick = async () => {
 };
 
 async function startRecording(){
+  if(!canMic) throw new Error('浏览器禁止在 HTTP 地址录音，请用 HTTPS 或换一种录入方式');
   mediaStream = await navigator.mediaDevices.getUserMedia({audio:true});
   recorder = new MediaRecorder(mediaStream);
   chunks = [];
@@ -190,7 +195,18 @@ $('testRec').onclick = async () => {
   finally{ $('testRec').disabled = false; }
 };
 
-if(!navigator.mediaDevices){ log('这个浏览器不支持录音，请用 Chrome/Edge/Safari 的较新版本'); }
+const canMic = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
+if(!canMic){
+  $('rec').disabled = true; $('testRec').disabled = true;
+  log('当前是 HTTP 局域网地址，浏览器禁止调用麦克风。请改用「用鸭子的麦克风录」或上传 WAV；也可以用 HTTPS 端口打开本页。');
+}
+$('file').onchange = async (e) => {
+  const f = e.target.files[0]; if(!f) return;
+  if(!currentId){ log('先保存成员再上传'); return; }
+  if(!f.name.toLowerCase().endsWith('.wav')){ log('只支持 WAV 文件（手机录音多为 m4a，暂不支持）'); return; }
+  try{ await uploadSample(await f.arrayBuffer()); }
+  catch(err){ log('上传失败：' + err.message); }
+};
 refresh();
 </script>
 </body>

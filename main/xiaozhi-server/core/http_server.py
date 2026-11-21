@@ -1,4 +1,6 @@
 import asyncio
+import os
+import ssl
 from aiohttp import web
 from config.logger import setup_logging
 from core.api.ota_handler import OTAHandler
@@ -84,6 +86,30 @@ class SimpleHttpServer:
                 await runner.setup()
                 site = web.TCPSite(runner, host, port)
                 await site.start()
+
+                # 浏览器麦克风只在 HTTPS/localhost 可用：可选再开一个 TLS 端口
+                tls_port = int(server_config.get("https_port", 0) or 0)
+                cert = server_config.get("tls_cert") or ""
+                key = server_config.get("tls_key") or ""
+                if cert and not os.path.isabs(cert):
+                    from config.config_loader import get_project_dir
+
+                    cert = os.path.join(get_project_dir(), cert)
+                if key and not os.path.isabs(key):
+                    from config.config_loader import get_project_dir
+
+                    key = os.path.join(get_project_dir(), key)
+                if tls_port and os.path.exists(cert) and os.path.exists(key):
+                    try:
+                        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+                        ctx.load_cert_chain(cert, key)
+                        https_site = web.TCPSite(runner, host, tls_port, ssl_context=ctx)
+                        await https_site.start()
+                        self.logger.bind(tag=TAG).info(
+                            f"声纹管理 HTTPS 已启用: https://{host}:{tls_port}/speakers/"
+                        )
+                    except Exception as exc:
+                        self.logger.bind(tag=TAG).error(f"HTTPS 端口启动失败: {exc}")
 
                 # 保持服务运行
                 while True:
