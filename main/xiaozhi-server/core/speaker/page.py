@@ -182,17 +182,32 @@ async function uploadSample(wav, label){
   refresh();
 }
 
-$('rec').onclick = async () => {
-  if(!currentId){ log('先保存成员'); return; }
-  $('rec').disabled = true; $('recState').textContent = '录音中…（约 3.5 秒，请说一句话）';
+let recActive = false;
+let recTimer = null;
+
+async function finishEnrollRecording(){
+  recActive = false;
+  if(recTimer){ clearTimeout(recTimer); recTimer = null; }
+  $('rec').textContent = '处理中…';
+  $('rec').disabled = true;
   try{
-    await startRecording();
-    await new Promise(r => setTimeout(r, 3500));
     const wav = await stopRecording();
     $('recState').textContent = '已录好，正在上传…';
     await uploadSample(wav, '刚录的一段');
   }catch(e){ log('录音失败：' + e.message); }
-  finally{ $('rec').disabled=false; $('recState').textContent='未录音'; }
+  finally{ $('rec').disabled=false; $('rec').textContent='● 开始录音'; $('recState').textContent='未录音'; }
+}
+
+$('rec').onclick = async () => {
+  if(!currentId){ log('先保存成员'); return; }
+  if(recActive){ await finishEnrollRecording(); return; }
+  try{
+    await startRecording();
+    recActive = true;
+    $('rec').textContent = '■ 停止录音';
+    $('recState').textContent = '录音中…说完点「停止录音」';
+    recTimer = setTimeout(() => { if(recActive) finishEnrollRecording(); }, 10000);
+  }catch(e){ log('录音失败：' + e.message); recActive = false; }
 };
 
 async function duckEnroll(personId){
@@ -217,11 +232,15 @@ async function duckEnroll(personId){
 $('duck').onclick = () => currentId ? duckEnroll(currentId) : log('先保存成员');
 $('new').onclick = () => { resetForm(); log('已清空，可以录入新成员'); refresh(); };
 
-$('testRec').onclick = async () => {
-  $('testRec').disabled = true; log('测试录音中…');
+let testRecActive = false;
+let testTimer = null;
+
+async function finishTestRecording(){
+  testRecActive = false;
+  if(testTimer){ clearTimeout(testTimer); testTimer = null; }
+  $('testRec').textContent = '处理中…';
+  $('testRec').disabled = true;
   try{
-    await startRecording();
-    await new Promise(r => setTimeout(r, 3000));
     const wav = await stopRecording();
     const fd = new FormData();
     fd.append('file', new Blob([wav], {type:'audio/wav'}), 'test.wav');
@@ -229,7 +248,18 @@ $('testRec').onclick = async () => {
     const rows = res.scores.length ? res.scores.map(s => `<div class="row"><span class="grow">${esc(s.name)}</span><span class="pill">${s.score.toFixed(3)}</span></div>`).join('') : '<div class="muted">还没有登记任何人</div>';
     $('scores').innerHTML = rows + `<div class="muted" style="margin-top:8px">阈值 ${res.threshold}，最佳匹配：${res.best ? esc(res.best.name) : '未知'}</div>`;
   }catch(e){ log('测试失败：' + e.message); }
-  finally{ $('testRec').disabled = false; }
+  finally{ $('testRec').textContent = '● 录一句测试'; $('testRec').disabled = false; }
+}
+
+$('testRec').onclick = async () => {
+  if(testRecActive){ await finishTestRecording(); return; }
+  try{
+    await startRecording();
+    testRecActive = true;
+    $('testRec').textContent = '■ 停止并测试';
+    log('测试录音中…说完点「停止并测试」');
+    testTimer = setTimeout(() => { if(testRecActive) finishTestRecording(); }, 10000);
+  }catch(e){ log('测试录音失败：' + e.message); testRecActive = false; }
 };
 
 const canMic = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
