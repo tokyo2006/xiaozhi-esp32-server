@@ -289,7 +289,8 @@ class LocalVoiceprintProvider:
         )
         if person_id:
             return SpeakerIdentification(person_id, name)
-        return SpeakerIdentification(None, UNKNOWN_SPEAKER_NAME)
+        # 未命中返回 None：否则 "未知说话人" 会被 json 进用户消息，模型会喊这个称呼
+        return None
 
 
 def build_voiceprint_provider(config, role_id=None):

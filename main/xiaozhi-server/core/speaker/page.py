@@ -37,6 +37,7 @@ PAGE_HTML = r"""<!doctype html>
     <textarea id="desc" rows="2" placeholder="例如：程序员，喜欢喝美式，怕辣"></textarea>
     <div class="row" style="margin-top:10px">
       <button id="save">保存并开始录音</button>
+      <button id="new" class="ghost">＋ 新建成员</button>
       <button id="rec" class="ghost" disabled>● 开始录音</button>
       <span class="pill" id="recState">未录音</span>
       <span class="muted" id="samples"></span>
@@ -76,6 +77,7 @@ async function api(path, opts){
 
 async function refresh(){
   const data = await api('/speakers/api/list');
+  if(data.available === false){ log('声纹模型未安装，录音无法使用（服务端检查 voiceprint.model_path）'); }
   const box = $('people');
   box.innerHTML = '';
   if(!data.people.length){ box.innerHTML = '<div class="card muted">还没有登记任何人。先创建一个成员，再录 2~3 段声音。</div>'; return; }
@@ -154,7 +156,11 @@ async function uploadSample(wav){
   fd.append('file', new Blob([wav], {type:'audio/wav'}), 'sample.wav');
   const res = await api('/speakers/api/people/' + currentId + '/samples', {method:'POST', body:fd});
   $('samples').textContent = '已录 ' + res.samples + ' 段';
-  log('已录入第 ' + res.samples + ' 段');
+  if(res.consistency != null && res.consistency < 0.45){
+    log('这段和已有录音差别较大（相似度 ' + res.consistency.toFixed(2) + '），建议重录或确认是同一人');
+  }else{
+    log('已录入第 ' + res.samples + ' 段');
+  }
   refresh();
 }
 
@@ -173,12 +179,24 @@ $('rec').onclick = async () => {
 async function duckEnroll(personId){
   const res = await api('/speakers/api/duck-enroll', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({person_id:personId})});
   log('等一下去喊「小鸭小鸭」，随便说一句话…');
+  const started = Date.now();
   const timer = setInterval(async () => {
-    const st = await api('/speakers/api/duck-enroll/' + res.token);
-    if(st.done){ clearInterval(timer); log('已从鸭子录入一段'); refresh(); }
+    try{
+      const st = await api('/speakers/api/duck-enroll/' + res.token);
+      if(st.done){
+        clearInterval(timer);
+        log(st.person_id ? '已从鸭子录入一段' : '录入超时，请重新点一次');
+        refresh();
+      }
+    }catch(err){ /* 网络抖动，下轮再试 */ }
+    if(Date.now() - started > 130000){
+      clearInterval(timer);
+      log('录入超时，请重新点一次');
+    }
   }, 2000);
 }
 $('duck').onclick = () => currentId ? duckEnroll(currentId) : log('先保存成员');
+$('new').onclick = () => { resetForm(); log('已清空，可以录入新成员'); refresh(); };
 
 $('testRec').onclick = async () => {
   $('testRec').disabled = true; log('测试录音中…');

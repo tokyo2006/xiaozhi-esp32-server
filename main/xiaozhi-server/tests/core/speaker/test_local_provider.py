@@ -47,7 +47,7 @@ def _provider(tmp_path, vec, threshold=0.6):
 def test_unknown_when_no_people(tmp_path):
     p, _ = _provider(tmp_path, _v(1, 0, 0))
     out = asyncio.run(p.identify_speaker_detail(_wav(amp=3000), "s1"))
-    assert out is None or out.name == "未知说话人"
+    assert out is None
 
 
 def test_hit_returns_name(tmp_path):
@@ -63,7 +63,7 @@ def test_below_threshold_is_unknown(tmp_path):
     pid = store.upsert_person("爸爸", "")
     store.add_sample(pid, _v(1, 0, 0), "browser")
     out = asyncio.run(p.identify_speaker_detail(_wav(amp=3000), "s1"))
-    assert out.speaker_id is None
+    assert out is None
 
 
 def test_short_audio_skips_embedding(tmp_path):

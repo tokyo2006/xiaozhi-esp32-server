@@ -56,7 +56,14 @@ def register_speaker_routes(
 
     @guard
     async def list_people(request: web.Request):
-        return web.json_response({"people": speaker_store.list_people()})
+        return web.json_response(
+            {
+                "people": speaker_store.list_people(),
+                "available": bool(getattr(speaker_embedder, "available", False)),
+                "model": os.path.basename(str(vp.get("model_path") or "")),
+                "threshold": threshold,
+            }
+        )
 
     @guard
     async def upsert_person(request: web.Request):
@@ -82,15 +89,25 @@ def register_speaker_routes(
         return web.json_response({"deleted": speaker_store.delete_person(pid)})
 
     async def _read_wav(request: web.Request) -> bytes:
-        post = await request.post()
-        field = post.get("file")
-        if field is None:
+        try:
+            post = await request.post()
+        except Exception:
             return b""
-        return field.file.read()
+        field = post.get("file")
+        if not isinstance(field, web.FileField):
+            return b""
+        try:
+            return field.file.read()
+        except Exception:
+            return b""
 
     @guard
     async def add_sample(request: web.Request):
         pid = request.match_info["person_id"]
+        if not getattr(speaker_embedder, "available", False):
+            return web.json_response(
+                {"error": "声纹模型未安装，请检查 voiceprint.model_path"}, status=503
+            )
         if not speaker_store.get_person(pid):
             return web.json_response({"error": "人物不存在"}, status=404)
         data = await _read_wav(request)
@@ -99,12 +116,19 @@ def register_speaker_routes(
         vec = speaker_embedder.embed_wav(data)
         if vec is None:
             return web.json_response({"error": "音频无法识别，请重录"}, status=400)
+        consistency = speaker_store.best_similarity(pid, vec)
         speaker_store.add_sample(pid, vec, "browser")
         person = speaker_store.get_person(pid) or {}
-        return web.json_response({"samples": person.get("samples", 0)})
+        return web.json_response(
+            {"samples": person.get("samples", 0), "consistency": consistency}
+        )
 
     @guard
     async def identify(request: web.Request):
+        if not getattr(speaker_embedder, "available", False):
+            return web.json_response(
+                {"error": "声纹模型未安装，请检查 voiceprint.model_path"}, status=503
+            )
         data = await _read_wav(request)
         if load_wav(data, min_audio_seconds) is None:
             return web.json_response({"error": "音频过短或没有声音，请重录"}, status=400)
@@ -127,7 +151,11 @@ def register_speaker_routes(
         if not speaker_store.get_person(pid):
             return web.json_response({"error": "人物不存在"}, status=404)
         role_id = str(body.get("role_id") or default_role)
-        token = speaker_store.set_pending(role_id, pid, ttl=120)
+        try:
+            ttl = float(body.get("ttl", 120))
+        except (TypeError, ValueError):
+            ttl = 120.0
+        token = speaker_store.set_pending(role_id, pid, ttl=ttl)
         if not token:
             return web.json_response({"error": "创建任务失败"}, status=500)
         return web.json_response({"token": token})

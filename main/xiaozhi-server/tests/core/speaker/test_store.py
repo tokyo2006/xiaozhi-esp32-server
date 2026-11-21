@@ -90,3 +90,30 @@ def test_rank_returns_per_person_best_scores(tmp_path):
     s.add_sample(b, _v(0.8, 0.6, 0), "browser")
     ranked = s.rank(_v(1, 0, 0))
     assert ranked[0]["id"] == a and ranked[0]["score"] > ranked[1]["score"]
+
+
+def test_set_pending_replaces_previous_for_role(tmp_path):
+    """同一设备只保留一条待录任务，避免重复点击把下一句话录进上一个人。"""
+    s = SpeakerStore(str(tmp_path / "s.db"))
+    a = s.upsert_person("爸爸", "")
+    b = s.upsert_person("妈妈", "")
+    s.set_pending("*", a)
+    s.set_pending("*", b)
+    assert s.consume_pending("dev1", _v(1, 0, 0)) == b
+    assert s.consume_pending("dev1", _v(1, 0, 0)) is None
+
+
+def test_expired_pending_is_not_returned(tmp_path):
+    s = SpeakerStore(str(tmp_path / "s.db"))
+    pid = s.upsert_person("妈妈", "")
+    token = s.set_pending("dev1", pid, ttl=-1)
+    assert s.get_pending(token) is None
+
+
+def test_best_similarity_against_person_samples(tmp_path):
+    s = SpeakerStore(str(tmp_path / "s.db"))
+    pid = s.upsert_person("爸爸", "")
+    assert s.best_similarity(pid, _v(1, 0, 0)) is None
+    s.add_sample(pid, _v(1, 0, 0), "browser")
+    assert s.best_similarity(pid, _v(0.9, 0.1, 0)) > 0.99
+    assert s.best_similarity(pid, _v(0, 1, 0)) < 0.01

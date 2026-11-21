@@ -75,3 +75,79 @@ async def test_duck_enroll_flow(tmp_path):
         token = (await (await c.post("/speakers/api/duck-enroll", json={"person_id": pid})).json())["token"]
         status = await (await c.get(f"/speakers/api/duck-enroll/{token}")).json()
         assert status["done"] is False
+
+
+class _MissingEmbedder:
+    available = False
+
+    def embed_wav(self, wav):
+        return None
+
+
+async def _client_with(tmp_path, embedder):
+    app = web.Application()
+    admin.register_speaker_routes(
+        app,
+        {"db_path": str(tmp_path / "s.db")},
+        store=SpeakerStore(str(tmp_path / "s.db")),
+        embedder=embedder,
+    )
+    return TestClient(TestServer(app))
+
+
+async def test_missing_model_returns_503_not_audio_error(tmp_path):
+    async with await _client_with(tmp_path, _MissingEmbedder()) as c:
+        pid = (
+            await (await c.post("/speakers/api/people", json={"name": "爸爸", "description": ""})).json()
+        )["id"]
+        form = FormData()
+        form.add_field("file", _wav(), filename="a.wav", content_type="audio/wav")
+        r = await c.post(f"/speakers/api/people/{pid}/samples", data=form)
+        assert r.status == 503 and "模型" in (await r.json())["error"]
+        form = FormData()
+        form.add_field("file", _wav(), filename="a.wav", content_type="audio/wav")
+        assert (await c.post("/speakers/api/identify", data=form)).status == 503
+
+
+async def test_malformed_multipart_returns_400(tmp_path):
+    async with await _client(tmp_path) as c:
+        pid = (
+            await (await c.post("/speakers/api/people", json={"name": "爸爸", "description": ""})).json()
+        )["id"]
+        r = await c.post(
+            f"/speakers/api/people/{pid}/samples",
+            data=b"garbage",
+            headers={"Content-Type": "multipart/form-data; boundary=x"},
+        )
+        assert r.status == 400
+        form = FormData()
+        form.add_field("file", "notafile")
+        r = await c.post(f"/speakers/api/people/{pid}/samples", data=form)
+        assert r.status == 400
+
+
+async def test_sample_returns_consistency(tmp_path):
+    async with await _client(tmp_path) as c:
+        pid = (
+            await (await c.post("/speakers/api/people", json={"name": "爸爸", "description": ""})).json()
+        )["id"]
+        form = FormData()
+        form.add_field("file", _wav(), filename="a.wav", content_type="audio/wav")
+        first = await (await c.post(f"/speakers/api/people/{pid}/samples", data=form)).json()
+        assert first["consistency"] is None and first["samples"] == 1
+        form = FormData()
+        form.add_field("file", _wav(), filename="a.wav", content_type="audio/wav")
+        second = await (await c.post(f"/speakers/api/people/{pid}/samples", data=form)).json()
+        assert second["consistency"] > 0.99
+
+
+async def test_expired_duck_enroll_reports_done(tmp_path):
+    async with await _client(tmp_path) as c:
+        pid = (
+            await (await c.post("/speakers/api/people", json={"name": "妈妈", "description": ""})).json()
+        )["id"]
+        token = (
+            await (await c.post("/speakers/api/duck-enroll", json={"person_id": pid, "ttl": -1})).json()
+        )["token"]
+        status = await (await c.get(f"/speakers/api/duck-enroll/{token}")).json()
+        assert status["done"] is True

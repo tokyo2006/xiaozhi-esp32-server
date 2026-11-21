@@ -214,6 +214,32 @@ class SpeakerStore:
         return (best_id, best_name, best_score)
 
 
+
+    def best_similarity(self, person_id: str, embedding) -> float | None:
+        """与某个人已有样本的最高余弦；没有样本返回 None。"""
+        if self._conn is None or not person_id or embedding is None:
+            return None
+        query = _normalize(embedding)
+        if query.size == 0:
+            return None
+        try:
+            with self._lock:
+                rows = self._conn.execute(
+                    "SELECT embedding FROM speaker_samples WHERE speaker_id=?",
+                    (person_id,),
+                ).fetchall()
+        except Exception as exc:
+            logger.bind(tag=TAG).error(f"读取声纹样本失败: {exc}")
+            return None
+        best = None
+        for row in rows:
+            vec = np.frombuffer(row["embedding"], dtype=np.float32)
+            if vec.size != query.size:
+                continue
+            score = float(np.dot(query, vec))
+            best = score if best is None else max(best, score)
+        return best
+
     def rank(self, embedding) -> list[dict]:
         """返回每个已登记人物的最高相似度，按分数降序。"""
         if self._conn is None or embedding is None:
@@ -255,6 +281,11 @@ class SpeakerStore:
         token = uuid.uuid4().hex
         try:
             with self._lock:
+                # 同一设备只保留最新一条：重复点击不能把下一句话录进上一个人
+                self._conn.execute(
+                    "DELETE FROM pending_enrollments WHERE role_id=? OR expires_at<?",
+                    (role_id, time.time()),
+                )
                 self._conn.execute(
                     "INSERT INTO pending_enrollments(token,role_id,person_id,expires_at)"
                     " VALUES (?,?,?,?)",
@@ -276,6 +307,12 @@ class SpeakerStore:
                     " FROM pending_enrollments WHERE token=?",
                     (token,),
                 ).fetchone()
+                if row and row["expires_at"] < time.time():
+                    self._conn.execute(
+                        "DELETE FROM pending_enrollments WHERE token=?", (token,)
+                    )
+                    self._conn.commit()
+                    row = None
             return dict(row) if row else None
         except Exception as exc:
             logger.bind(tag=TAG).error(f"读取录音任务失败: {exc}")
