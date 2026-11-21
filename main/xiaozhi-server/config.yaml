@@ -295,6 +295,9 @@ Intent:
       - web_search                  # 联网搜索
       - get_weather
       - recall_memory               # 回查历史对话
+      - set_reminder                # 定时提醒
+      - list_reminders
+      - cancel_reminder
       # - search_from_ragflow
       # - get_news_from_chinanews
       - get_news_from_newsnow
