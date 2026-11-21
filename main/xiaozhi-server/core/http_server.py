@@ -5,6 +5,7 @@ from aiohttp import web
 from config.logger import setup_logging
 from core.api.ota_handler import OTAHandler
 from core.api.vision_handler import VisionHandler
+from core.reminders.api import register_reminder_routes
 
 TAG = __name__
 
@@ -76,6 +77,9 @@ class SimpleHttpServer:
                         ),
                     ]
                 )
+
+                # 定时提醒到期接口
+                register_reminder_routes(app, self.config)
 
                 # 运行服务
                 runner = web.AppRunner(app)
