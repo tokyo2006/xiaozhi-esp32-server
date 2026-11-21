@@ -270,7 +270,8 @@ async function recordFromBoard(personId, btn){
     });
     boardState = {token: res.token, personId: personId, btn: btn};
     btn.textContent = '■ 停止并保存';
-    log('正在用板子的麦克风录音，请现在对着鸭子说话；说完点「停止并保存」');
+    const sentence = pickSentence();
+    log('正在用板子的麦克风录音，请照着上面的句子念；念完点「停止并保存」');
   }catch(e){ log('板子开始录音失败：' + e.message); }
 }
 
