@@ -155,6 +155,11 @@ class Dialogue:
                                 speakers_info += f"\n- {name}：{description}"
                         except:
                             pass
+                    speakers_info += (
+                        "\n首次回应时用「当前说话人」的称呼打个招呼；"
+                        "同一轮里不要反复叫名字。"
+                        "\n可以结合描述（职业/爱好）自然地回应，但不要逐条复述。"
+                    )
                     speakers_info += "\n</speakers_info>"
                     full_prompt += speakers_info
             except:
