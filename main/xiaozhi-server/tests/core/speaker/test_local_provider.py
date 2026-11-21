@@ -94,3 +94,10 @@ def test_silence_never_enters_library(tmp_path):
 def test_factory_prefers_local(tmp_path):
     cfg = {"model_path": "x.onnx", "db_path": str(tmp_path / "s.db")}
     assert isinstance(build_voiceprint_provider(cfg, role_id="dev1"), LocalVoiceprintProvider)
+
+
+def test_people_for_prompt_lists_registered_profiles(tmp_path):
+    p, store = _provider(tmp_path, _v(1, 0, 0))
+    store.upsert_person("爸爸", "程序员，喜欢美式")
+    rows = p.people_for_prompt()
+    assert rows and rows[0].endswith(",爸爸,程序员，喜欢美式")

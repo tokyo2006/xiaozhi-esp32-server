@@ -256,6 +256,16 @@ class LocalVoiceprintProvider:
         self._store = store or SpeakerStore(db_path)
         self.enabled = bool(getattr(self._embedder, "available", False))
 
+    def people_for_prompt(self) -> list[str]:
+        """把已登记人物转成 speakers_info 需要的 "id,称呼,描述" 列表。"""
+        try:
+            return [
+                f"{row['id']},{row['name']},{row.get('description') or ''}"
+                for row in self._store.list_people()
+            ]
+        except Exception:
+            return []
+
     async def identify_speaker_detail(self, audio_data: bytes, session_id: str):
         from core.speaker.embedder import load_wav
 

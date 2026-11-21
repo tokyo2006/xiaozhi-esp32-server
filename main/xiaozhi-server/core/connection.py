@@ -800,6 +800,10 @@ class ConnectionHandler:
                 )
                 if voiceprint_provider is not None and voiceprint_provider.enabled:
                     self.voiceprint_provider = voiceprint_provider
+                    if hasattr(voiceprint_provider, "people_for_prompt"):
+                        prompt_cfg = dict(voiceprint_config)
+                        prompt_cfg["speakers"] = voiceprint_provider.people_for_prompt()
+                        self.voiceprint_prompt_config = prompt_cfg
                     self.logger.bind(tag=TAG).info("声纹识别功能已在连接时动态启用")
                 else:
                     self.logger.bind(tag=TAG).debug("声纹识别功能启用但配置不完整")
@@ -1172,7 +1176,7 @@ class ConnectionHandler:
                 llm_responses = self.llm.response_with_functions(
                     self.session_id,
                     self.dialogue.get_llm_dialogue_with_memory(
-                        memory_str, self.config.get("voiceprint", {}), speaker_for_system
+                        memory_str, getattr(self, "voiceprint_prompt_config", self.config.get("voiceprint", {})), speaker_for_system
                     ),
                     functions=functions,
                 )
@@ -1180,7 +1184,7 @@ class ConnectionHandler:
                 llm_responses = self.llm.response(
                     self.session_id,
                     self.dialogue.get_llm_dialogue_with_memory(
-                        memory_str, self.config.get("voiceprint", {}), speaker_for_system
+                        memory_str, getattr(self, "voiceprint_prompt_config", self.config.get("voiceprint", {})), speaker_for_system
                     ),
                 )
         except Exception as e:
