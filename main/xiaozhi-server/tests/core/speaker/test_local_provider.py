@@ -66,29 +66,9 @@ def test_below_threshold_is_unknown(tmp_path):
     assert out is None
 
 
-def test_short_audio_skips_embedding(tmp_path):
+def test_short_audio_is_rejected(tmp_path):
     p, store = _provider(tmp_path, _v(1, 0, 0))
-    pid = store.upsert_person("妈妈", "")
-    store.set_pending("dev1", pid)
-    asyncio.run(p.identify_speaker_detail(_wav(0.5, amp=3000), "s1"))
-    assert store.get_person(pid)["samples"] == 0
-
-
-def test_pending_enrollment_consumes_sample(tmp_path):
-    p, store = _provider(tmp_path, _v(1, 0, 0))
-    pid = store.upsert_person("妈妈", "")
-    store.set_pending("dev1", pid)
-    asyncio.run(p.identify_speaker_detail(_wav(2.0, amp=3000), "s1"))
-    assert store.get_person(pid)["samples"] == 1
-
-
-def test_silence_never_enters_library(tmp_path):
-    p, store = _provider(tmp_path, _v(1, 0, 0))
-    pid = store.upsert_person("妈妈", "")
-    store.set_pending("dev1", pid)
-    out = asyncio.run(p.identify_speaker_detail(_wav(2.0, amp=0), "s1"))
-    assert out is None
-    assert store.get_person(pid)["samples"] == 0
+    assert asyncio.run(p.identify_speaker_detail(_wav(0.5, amp=3000), "s1")) is None
 
 
 def test_factory_prefers_local(tmp_path):
@@ -103,12 +83,3 @@ def test_people_for_prompt_lists_registered_profiles(tmp_path):
     assert rows and rows[0].endswith(",爸爸,程序员，喜欢美式")
 
 
-def test_duck_enrollment_keeps_audio_for_playback(tmp_path):
-    from core.speaker import enroll_audio
-
-    p, store = _provider(tmp_path, _v(1, 0, 0))
-    pid = store.upsert_person("妈妈", "")
-    token = store.set_pending("dev1", pid)
-    wav = _wav(2.0, amp=3000)
-    asyncio.run(p.identify_speaker_detail(wav, "s1"))
-    assert enroll_audio.get(token) == wav

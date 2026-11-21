@@ -44,7 +44,6 @@ def register_speaker_routes(
     )
     threshold = float(vp.get("similarity_threshold", 0.6))
     min_audio_seconds = float(vp.get("min_audio_seconds", 1.2))
-    default_role = str(vp.get("role_id") or "*")
 
     def guard(handler):
         async def wrapper(request: web.Request):
@@ -142,56 +141,6 @@ def register_speaker_routes(
         )
 
     @guard
-    async def duck_enroll(request: web.Request):
-        try:
-            body = await request.json()
-        except Exception:
-            body = {}
-        pid = str(body.get("person_id") or "")
-        if not speaker_store.get_person(pid):
-            return web.json_response({"error": "人物不存在"}, status=404)
-        role_id = str(body.get("role_id") or default_role)
-        try:
-            ttl = float(body.get("ttl", 120))
-        except (TypeError, ValueError):
-            ttl = 120.0
-        token = speaker_store.set_pending(role_id, pid, ttl=ttl)
-        if not token:
-            return web.json_response({"error": "创建任务失败"}, status=500)
-        return web.json_response({"token": token})
-
-    @guard
-    async def duck_enroll_status(request: web.Request):
-        from core.speaker import enroll_audio
-
-        token = request.match_info["token"]
-        pending = speaker_store.get_pending(token)
-        person_id = pending["person_id"] if pending else enroll_audio.get_person(token)
-        return web.json_response(
-            {
-                "done": pending is None,
-                "person_id": person_id,
-                "has_audio": enroll_audio.get(token) is not None,
-            }
-        )
-
-    @guard
-    async def duck_enroll_audio(request: web.Request):
-        from core.speaker import enroll_audio
-
-        data = enroll_audio.get(request.match_info["token"])
-        if not data:
-            return web.json_response({"error": "回放已过期"}, status=404)
-        return web.Response(body=data, content_type="audio/wav")
-
-    @guard
-    async def cancel_duck_enroll(request: web.Request):
-        token = request.match_info["token"]
-        # 只取消未完成的任务；已消费的结果缓存保留，供页面最后一次轮询拿到
-        speaker_store.cancel_pending(token)
-        return web.json_response({"cancelled": True})
-
-    @guard
     async def page(request: web.Request):
         return web.Response(text=PAGE_HTML, content_type="text/html")
 
@@ -203,9 +152,5 @@ def register_speaker_routes(
             web.delete("/speakers/api/people/{person_id}", delete_person),
             web.post("/speakers/api/people/{person_id}/samples", add_sample),
             web.post("/speakers/api/identify", identify),
-            web.post("/speakers/api/duck-enroll", duck_enroll),
-            web.get("/speakers/api/duck-enroll/{token}", duck_enroll_status),
-            web.get("/speakers/api/duck-enroll/{token}/audio", duck_enroll_audio),
-            web.delete("/speakers/api/duck-enroll/{token}", cancel_duck_enroll),
         ]
     )

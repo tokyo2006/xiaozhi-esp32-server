@@ -277,17 +277,6 @@ class LocalVoiceprintProvider:
         vec = self._embedder.embed_wav(audio_data)
         if vec is None:
             return None
-        if self.role_id:
-            try:
-                token = self._store.peek_pending_token(self.role_id)
-                enrolled = self._store.consume_pending(self.role_id, vec)
-                if enrolled and token:
-                    # 原声只进内存缓存，供页面录完立即回放，不落盘
-                    from core.speaker import enroll_audio
-
-                    enroll_audio.put(token, audio_data, enrolled)
-            except Exception as exc:
-                logger.bind(tag=TAG).warning(f"写入鸭子录入样本失败: {exc}")
         person_id, name, score = self._store.match(vec, self.threshold)
         logger.bind(tag=TAG).info(
             f"本地声纹: id={person_id} score={score:.3f} "
