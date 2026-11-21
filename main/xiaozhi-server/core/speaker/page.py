@@ -51,6 +51,7 @@ PAGE_HTML = r"""<!doctype html>
       <span class="muted">或上传 WAV 文件（16kHz 单声道最佳）</span>
     </div>
     <div id="log"></div>
+    <div id="clips"></div>
   </div>
   <div class="card">
     <strong>测试识别</strong>
@@ -151,11 +152,28 @@ function encodeWav(samples){
   let o=44; for(const s of samples){ v.setInt16(o, Math.max(-1,Math.min(1,s))*0x7fff, true); o+=2; }
   return buf;
 }
-async function uploadSample(wav){
+function addClip(wav, label){
+  try{
+    const blob = new Blob([wav], {type:'audio/wav'});
+    const row = document.createElement('div');
+    row.className = 'row';
+    row.style.marginTop = '8px';
+    row.innerHTML = '<span class="pill">' + esc(label) + '</span>';
+    const audio = document.createElement('audio');
+    audio.controls = true;
+    audio.style.height = '32px';
+    audio.src = URL.createObjectURL(blob);
+    row.appendChild(audio);
+    $('clips').prepend(row);
+  }catch(e){}
+}
+
+async function uploadSample(wav, label){
   const fd = new FormData();
   fd.append('file', new Blob([wav], {type:'audio/wav'}), 'sample.wav');
   const res = await api('/speakers/api/people/' + currentId + '/samples', {method:'POST', body:fd});
   $('samples').textContent = '已录 ' + res.samples + ' 段';
+  addClip(wav, '第 ' + res.samples + ' 段');
   if(res.consistency != null && res.consistency < 0.45){
     log('这段和已有录音差别较大（相似度 ' + res.consistency.toFixed(2) + '），建议重录或确认是同一人');
   }else{
@@ -166,12 +184,13 @@ async function uploadSample(wav){
 
 $('rec').onclick = async () => {
   if(!currentId){ log('先保存成员'); return; }
-  $('rec').disabled = true; $('recState').textContent = '录音中…（3~5 秒）';
+  $('rec').disabled = true; $('recState').textContent = '录音中…（约 3.5 秒，请说一句话）';
   try{
     await startRecording();
     await new Promise(r => setTimeout(r, 3500));
     const wav = await stopRecording();
-    await uploadSample(wav);
+    $('recState').textContent = '已录好，正在上传…';
+    await uploadSample(wav, '刚录的一段');
   }catch(e){ log('录音失败：' + e.message); }
   finally{ $('rec').disabled=false; $('recState').textContent='未录音'; }
 };
@@ -185,7 +204,7 @@ async function duckEnroll(personId){
       const st = await api('/speakers/api/duck-enroll/' + res.token);
       if(st.done){
         clearInterval(timer);
-        log(st.person_id ? '已从鸭子录入一段' : '录入超时，请重新点一次');
+        log(st.person_id ? '已从鸭子录入一段（鸭子麦克风录制，不保存原始音频，无法回放）' : '录入超时，请重新点一次');
         refresh();
       }
     }catch(err){ /* 网络抖动，下轮再试 */ }
@@ -222,7 +241,7 @@ $('file').onchange = async (e) => {
   const f = e.target.files[0]; if(!f) return;
   if(!currentId){ log('先保存成员再上传'); return; }
   if(!f.name.toLowerCase().endsWith('.wav')){ log('只支持 WAV 文件（手机录音多为 m4a，暂不支持）'); return; }
-  try{ await uploadSample(await f.arrayBuffer()); }
+  try{ const buf = await f.arrayBuffer(); await uploadSample(buf, f.name); }
   catch(err){ log('上传失败：' + err.message); }
 };
 refresh();
