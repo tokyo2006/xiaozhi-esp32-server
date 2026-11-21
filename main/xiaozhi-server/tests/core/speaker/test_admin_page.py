@@ -21,3 +21,11 @@ async def test_page_offers_playback_and_new_person(tmp_path):
         text = await (await c.get("/speakers/")).text()
         assert "回放" in text or "audio" in text
         assert "新建成员" in text
+
+
+async def test_page_shows_recording_sentence_prompt(tmp_path):
+    app = web.Application()
+    admin.register_speaker_routes(app, {"db_path": str(tmp_path / "s.db")})
+    async with TestClient(TestServer(app)) as c:
+        text = await (await c.get("/speakers/")).text()
+        assert "请念" in text and "今天天气不错" in text

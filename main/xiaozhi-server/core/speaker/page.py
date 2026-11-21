@@ -50,6 +50,7 @@ PAGE_HTML = r"""<!doctype html>
       <input type="file" id="file" accept=".wav,audio/wav" style="max-width:260px">
       <span class="muted">或上传 WAV 文件（16kHz 单声道最佳）</span>
     </div>
+    <div id="prompt" class="muted" style="margin-top:10px"></div>
     <div id="log"></div>
     <div id="clips"></div>
   </div>
@@ -66,6 +67,19 @@ PAGE_HTML = r"""<!doctype html>
 const TOKEN = new URLSearchParams(location.search).get('token') || '';
 function url(path){ return path + (TOKEN ? (path.includes('?') ? '&' : '?') + 'token=' + encodeURIComponent(TOKEN) : ''); }
 const $ = (id) => document.getElementById(id);
+const SENTENCES = [
+  '今天天气不错，我准备出门走走。',
+  '我喜欢喝美式咖啡，不加糖也不加奶。',
+  '周末我们一起去公园看看花吧。',
+  '晚上八点记得提醒我开会。',
+  '这本书我读到第三章了，情节很有意思。',
+  '外面好像要下雨了，记得带伞。'
+];
+function pickSentence(){
+  const s = SENTENCES[Math.floor(Math.random() * SENTENCES.length)];
+  $('prompt').textContent = '请念：' + s;
+  return s;
+}
 let currentId = null;
 let mediaStream = null, recorder = null, chunks = [];
 const log = (m) => { $('log').textContent = m; };
@@ -106,7 +120,7 @@ async function refresh(){
 }
 
 function esc(s){ return String(s||'').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
-function resetForm(){ currentId = null; $('name').value=''; $('desc').value=''; $('rec').disabled=true; $('duck').disabled=true; $('samples').textContent=''; }
+function resetForm(){ currentId = null; $('name').value=''; $('desc').value=''; $('rec').disabled=true; $('duck').disabled=true; $('samples').textContent=''; $('prompt').textContent=''; }
 function selectPerson(p){ currentId = p.id; $('name').value=p.name; $('desc').value=p.description||''; $('rec').disabled=false; $('duck').disabled=false; $('samples').textContent = '已录 ' + p.samples + ' 段'; log('正在为 ' + p.name + ' 追加声纹'); }
 
 $('save').onclick = async () => {
@@ -202,10 +216,11 @@ $('rec').onclick = async () => {
   if(!currentId){ log('先保存成员'); return; }
   if(recActive){ await finishEnrollRecording(); return; }
   try{
+    pickSentence();
     await startRecording();
     recActive = true;
     $('rec').textContent = '■ 停止录音';
-    $('recState').textContent = '录音中…说完点「停止录音」';
+    $('recState').textContent = '录音中…照着上面的句子念，念完点「停止录音」';
     recTimer = setTimeout(() => { if(recActive) finishEnrollRecording(); }, 10000);
   }catch(e){ log('录音失败：' + e.message); recActive = false; }
 };
@@ -265,7 +280,8 @@ async function duckStart(){
     const res = await api('/speakers/api/duck-enroll', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({person_id:currentId})});
     duckState = {token: res.token, started: Date.now()};
     $('duck').textContent = '■ 结束录音';
-    log('去喊「小鸭小鸭」，然后说一句话；说完点「结束录音」');
+    pickSentence();
+    log('去喊「小鸭小鸭」，然后照着上面的句子念；等页面提示"已录入"即可');
     duckState.timer = setInterval(async () => {
       try{
         const st = await api('/speakers/api/duck-enroll/' + res.token);
