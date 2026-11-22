@@ -155,7 +155,10 @@ class Dialogue:
                                 speakers_info += f"\n- {name}：{description}"
                         except:
                             pass
-                    speakers_info += "\n</speakers_info>"
+                    speakers_info += (
+                        "\n同一轮里不要反复叫名字；称呼用一次就够。"
+                        "\n</speakers_info>"
+                    )
                     full_prompt += speakers_info
             except:
                 pass
