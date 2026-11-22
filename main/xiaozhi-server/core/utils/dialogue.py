@@ -157,6 +157,8 @@ class Dialogue:
                             pass
                     speakers_info += (
                         "\n同一轮里不要反复叫名字；称呼用一次就够。"
+                        "\n用户问“我是谁/你知道我是谁吗”时，必须以「当前说话人」为准，"
+                        "不要根据历史对话或记忆猜测身份。"
                         "\n</speakers_info>"
                     )
                     full_prompt += speakers_info
