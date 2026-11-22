@@ -111,3 +111,9 @@ def test_cancel_by_text(tmp_path):
     s.add("dev", "喝水", time.time() + 600)
     assert s.cancel_by_text("dev", "关火") == 1
     assert [r["text"] for r in s.list_pending("dev")] == ["喝水"]
+
+
+def test_device_id_is_case_insensitive(tmp_path):
+    s = _s(tmp_path)
+    rid = s.add("14:B5:CD:F8:00:A1", "喝水", time.time() + 0.1)
+    assert [r["id"] for r in s.due("14:b5:cd:f8:00:a1", now=time.time() + 1)] == [rid]

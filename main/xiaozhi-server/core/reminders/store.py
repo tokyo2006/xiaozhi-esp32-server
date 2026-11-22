@@ -184,6 +184,7 @@ class ReminderStore:
         ):
             return ""
         rid = uuid.uuid4().hex
+        device_id = str(device_id).lower()
         try:
             with self._lock:
                 self._conn.execute(
@@ -216,7 +217,7 @@ class ReminderStore:
         try:
             with self._lock:
                 rows = self._conn.execute(
-                    "SELECT * FROM reminders WHERE device_id=? AND cancelled=0"
+                    "SELECT * FROM reminders WHERE lower(device_id)=lower(?) AND cancelled=0"
                     " AND delivered_at IS NULL ORDER BY due_at ASC",
                     (device_id,),
                 ).fetchall()
@@ -297,7 +298,7 @@ class ReminderStore:
         try:
             with self._lock:
                 cur = self._conn.execute(
-                    "UPDATE reminders SET cancelled=1 WHERE device_id=? AND cancelled=0"
+                    "UPDATE reminders SET cancelled=1 WHERE lower(device_id)=lower(?) AND cancelled=0"
                     " AND delivered_at IS NULL AND text LIKE ?",
                     (device_id, f"%{keyword}%"),
                 )
