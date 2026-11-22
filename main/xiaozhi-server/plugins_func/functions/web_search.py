@@ -1,4 +1,5 @@
 import httpx
+from bs4 import BeautifulSoup
 from config.logger import setup_logging
 from plugins_func.register import (
     register_function,
@@ -35,6 +36,55 @@ WEB_SEARCH_FUNCTION_DESC = {
         },
     },
 }
+
+
+
+
+def _parse_bing_html(html: str, max_results: int) -> str:
+    """Extract organic results from a Bing SERP (no API key required)."""
+    soup = BeautifulSoup(html or "", "html.parser")
+    lines = ["【联网搜索结果】"]
+    count = 0
+    for item in soup.select("li.b_algo"):
+        link = item.select_one("h2 a")
+        if link is None:
+            continue
+        title = " ".join(link.get_text(" ", strip=True).split())
+        href = link.get("href") or ""
+        snippet_node = item.select_one(".b_caption p") or item.select_one(".b_algoSlug")
+        snippet = " ".join(snippet_node.get_text(" ", strip=True).split()) if snippet_node else ""
+        if not title:
+            continue
+        count += 1
+        lines.append(f"{count}. 标题：{title}")
+        if snippet:
+            lines.append(f"   摘要：{snippet}")
+        if href:
+            lines.append(f"   链接：{href}")
+        if count >= max_results:
+            break
+    if count == 0:
+        return "未找到相关搜索结果。"
+    return "\n".join(lines)
+
+
+async def _search_bing(query: str, max_results: int) -> str:
+    """Bing HTML search; free fallback when no search API key is configured."""
+    url = "https://www.bing.com/search"
+    headers = {
+        "User-Agent": (
+            "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
+            "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Safari/537.36"
+        ),
+        "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8",
+    }
+    async with httpx.AsyncClient(timeout=httpx.Timeout(12.0, connect=4.0),
+                                 follow_redirects=True) as client:
+        response = await client.get(
+            url, params={"q": query, "setlang": "zh-CN"}, headers=headers
+        )
+    response.raise_for_status()
+    return _parse_bing_html(response.text, max_results)
 
 
 async def _search_metaso(api_key: str, query: str, max_results: int) -> str:
@@ -261,7 +311,7 @@ async def web_search(conn: "ConnectionHandler", query: str = None):
     logger.bind(tag=TAG).info(f"web_search 配置 | provider={provider} | max_results={max_results} | config_keys={list(web_search_config.keys())}")
 
     api_key = web_search_config.get("api_key", "")
-    if not api_key:
+    if provider != "bing" and not api_key:
         return ActionResponse(
             Action.REQLLM,
             "联网搜索功能未配置API Key，请在配置文件中填写。",
@@ -269,7 +319,9 @@ async def web_search(conn: "ConnectionHandler", query: str = None):
         )
 
     try:
-        if provider == "metaso":
+        if provider == "bing":
+            result_text = await _search_bing(query, max_results)
+        elif provider == "metaso":
             result_text = await _search_metaso(api_key, query, max_results)
         elif provider == "tavily":
             result_text = await _search_tavily(api_key, query, max_results)

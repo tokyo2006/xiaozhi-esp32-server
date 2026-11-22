@@ -193,14 +193,14 @@ plugins:
   # Outcrawl API Key申请：https://outcrawl.ai
   # SpecStream API Key申请：https://specstream.ai/signup?src=xiaozhi-esp32-server
   web_search:
-    # 搜索源：metaso / tavily / serply / outcrawl / specstream
-    provider: "metaso"
+    # 搜索源：bing（免密钥）/ metaso / tavily / serply / outcrawl / specstream
+    provider: "bing"
     # 工具描述，用于告知LLM何时调用此工具，可根据需要自定义
     description: "联网搜索工具。当用户明确需要联网搜索问题时使用此工具。"
     # 返回结果数量（默认5）
     max_results: 5
-    # 秘塔API Key（mk-前缀） / Tavily API Key（tvly-前缀） / Serply API Key / Outcrawl API Key / SpecStream API Key
-    api_key: "mk-xxx"
+    # bing 不需要 key；其它搜索源填对应 API Key
+    api_key: ""
 # 声纹识别配置
 faces:
   enabled: true
