@@ -44,6 +44,7 @@ from config.logger import setup_logging, build_module_string, create_connection_
 from config.manage_api_client import DeviceNotFoundException, DeviceBindException, generate_and_save_chat_title
 from core.utils.prompt_manager import PromptManager
 from core.utils.voiceprint_provider import VoiceprintProvider, UNKNOWN_SPEAKER_NAME
+from core.utils.face_recognition import identify_face
 from core.utils.util import get_system_error_response
 from core.utils import textUtils
 
@@ -143,6 +144,8 @@ class ConnectionHandler:
 
         # 为每个连接单独管理声纹识别
         self.voiceprint_provider = None
+        self.face_name = None
+        self._face_checked = False
 
         # vad相关变量
         self.client_audio_buffer = bytearray()
@@ -1142,6 +1145,18 @@ class ConnectionHandler:
                 )
                 memory_str = future.result()
 
+            # 人脸识别：每场会话只试一次，失败不影响对话
+            if depth == 0 and query and not self._face_checked:
+                self._face_checked = True
+                face_cfg = self.config.get("faces", {}) or {}
+                if face_cfg.get("enabled"):
+                    self.face_name = identify_face(
+                        face_cfg.get("url", ""),
+                        timeout=float(face_cfg.get("timeout", 3)),
+                    )
+                    if self.face_name:
+                        self.logger.bind(tag=TAG).info(f"人脸识别: {self.face_name}")
+
             # 仅在该说话人首次出现时把身份注入 system，之后靠对话历史首轮保留，
             # 避免每轮在 system 重复出现名字诱导模型反复称呼
             speaker_for_system = None
@@ -1149,6 +1164,8 @@ class ConnectionHandler:
             cs = ""
             if speaker is not None:
                 cs = (speaker.name or "").strip()
+            if not cs and self.face_name:
+                cs = self.face_name
             if not cs and depth == 0 and query:
                 q = query.strip()
                 if q.startswith("{") and q.endswith("}"):

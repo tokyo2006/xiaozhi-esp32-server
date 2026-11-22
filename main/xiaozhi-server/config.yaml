@@ -202,6 +202,12 @@ plugins:
     # 秘塔API Key（mk-前缀） / Tavily API Key（tvly-前缀） / Serply API Key / Outcrawl API Key / SpecStream API Key
     api_key: "mk-xxx"
 # 声纹识别配置
+faces:
+  enabled: true
+  # duck-vision 的人脸识别接口（抓帧 + YuNet/SFace）
+  url: "http://192.168.50.189:8099"
+  timeout: 3
+
 voiceprint:
   # 声纹识别接口（留空表示不启用）
   url: ""
