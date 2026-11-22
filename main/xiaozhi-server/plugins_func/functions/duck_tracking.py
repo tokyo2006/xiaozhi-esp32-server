@@ -22,8 +22,9 @@ START_TRACKING_DESC = {
         "name": "start_tracking",
         "description": (
             "开始视觉跟随：机器人用摄像头持续追踪目标并自动转向/靠近。"
-            "用户说“跟着我/追我/跟人走”用 person；"
-            "说“追球/跟着球”用 ball。开始后可以正常说话，用户说停止再用 stop_tracking。"
+            "用户说“跟着我/追我/跟紧我/跟我走/跟人走/看着我走/别走丢了/追着那个人”用 person；"
+            "说“追球/跟着球/追那个球”用 ball。"
+            "开始后可以正常说话；用户说“别跟了/停下/停止跟随/不用跟了”时调用 stop_tracking。"
         ),
         "parameters": {
             "type": "object",
