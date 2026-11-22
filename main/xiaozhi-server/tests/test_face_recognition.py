@@ -12,7 +12,7 @@ class _Resp:
 
 def test_returns_name(monkeypatch):
     monkeypatch.setattr(mod.httpx, "get", lambda *a, **k: _Resp(200, {"name": "爸爸"}))
-    assert mod.identify_face("http://x") == "爸爸"
+    assert mod.identify_face("http://x")["name"] == "爸爸"
 
 
 def test_fail_open_on_error(monkeypatch):
@@ -26,4 +26,4 @@ def test_fail_open_on_error(monkeypatch):
 
 def test_unknown_face(monkeypatch):
     monkeypatch.setattr(mod.httpx, "get", lambda *a, **k: _Resp(200, {"name": None}))
-    assert mod.identify_face("http://x") is None
+    assert mod.identify_face("http://x")["name"] is None

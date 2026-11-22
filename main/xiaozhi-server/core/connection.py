@@ -145,6 +145,7 @@ class ConnectionHandler:
         # 为每个连接单独管理声纹识别
         self.voiceprint_provider = None
         self.face_name = None
+        self.face_ambiguous = []
         self._face_checked = False
 
         # vad相关变量
@@ -1156,12 +1157,28 @@ class ConnectionHandler:
                 face_cfg = self.config.get("faces", {}) or {}
                 if face_cfg.get("enabled"):
                     self.face_enabled = True
-                    self.face_name = identify_face(
+                    face_info = identify_face(
                         face_cfg.get("url", ""),
                         timeout=float(face_cfg.get("timeout", 3)),
-                    )
+                    ) or {}
+                    self.face_name = face_info.get("name")
+                    self.face_ambiguous = face_info.get("ambiguous") or []
                     if self.face_name:
                         self.logger.bind(tag=TAG).info(f"人脸识别: {self.face_name}")
+                    elif self.face_ambiguous:
+                        self.logger.bind(tag=TAG).info(
+                            f"人脸识别: 画面有多人 {self.face_ambiguous}"
+                        )
+                    # 身份类问题：把结果直接写进用户消息，避免模型沿用历史猜测
+                    if self.face_name and any(
+                        k in query for k in ("我是谁", "是谁", "认得我", "认识我", "猜猜我")
+                    ):
+                        for msg in reversed(self.dialogue.dialogue):
+                            if msg.role == "user" and msg.content:
+                                msg.content = (
+                                    f"{msg.content}（人脸识别结果：{self.face_name}）"
+                                )
+                                break
 
             # 仅在该说话人首次出现时把身份注入 system，之后靠对话历史首轮保留，
             # 避免每轮在 system 重复出现名字诱导模型反复称呼
