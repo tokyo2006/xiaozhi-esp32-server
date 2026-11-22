@@ -1146,8 +1146,7 @@ class ConnectionHandler:
                 memory_str = future.result()
 
             # 人脸识别：每场会话只试一次，失败不影响对话
-            if depth == 0 and query and not self._face_checked:
-                self._face_checked = True
+            if depth == 0 and query:
                 face_cfg = self.config.get("faces", {}) or {}
                 if face_cfg.get("enabled"):
                     self.face_name = identify_face(
