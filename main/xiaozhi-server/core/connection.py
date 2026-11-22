@@ -1139,11 +1139,12 @@ class ConnectionHandler:
             # 使用带记忆的对话
             memory_str = None
             # 共享 provider 每轮前绑定本轮身份（多设备隔离 + 说话人加权）
+            speaker_id = getattr(speaker, "speaker_id", None) or self.face_name
             if self.memory is not None and hasattr(self.memory, "bind_context"):
                 self.memory.bind_context(
                     self.device_id,
                     self.session_id,
-                    speaker_id=getattr(speaker, "speaker_id", None),
+                    speaker_id=speaker_id,
                 )
             # 仅当query非空（代表用户询问）时查询记忆
             if self.memory is not None and query:
@@ -1460,7 +1461,8 @@ class ConnectionHandler:
                         self.dialogue.dialogue,
                         self.session_id,
                         self.device_id,
-                        speaker_id=getattr(speaker, "speaker_id", None),
+                        speaker_id=getattr(speaker, "speaker_id", None)
+                        or self.face_name,
                     )
                 except Exception as exc:
                     self.logger.bind(tag=TAG).debug(f"归档本轮对话失败: {exc}")

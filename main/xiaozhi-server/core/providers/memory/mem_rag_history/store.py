@@ -181,7 +181,10 @@ class MemoryStore:
 
     # ---------- 检索 ----------
 
-    def search(
+    def search(self, *args, **kwargs) -> list[str]:
+        return [doc["text"] for doc in self.search_docs(*args, **kwargs)]
+
+    def search_docs(
         self,
         query: str,
         top_k: int = 4,
@@ -234,17 +237,22 @@ class MemoryStore:
                 score *= 1.15
             if speaker_id and row["speaker_id"] == speaker_id:
                 score *= 1.3
-            scored.append((score, row["text"]))
+            scored.append((score, row["text"], row["kind"]))
 
         scored.sort(key=lambda item: item[0], reverse=True)
-        results = [text for _, text in scored[:top_k]]
+        results = [
+            {"text": text, "kind": kind, "score": score}
+            for score, text, kind in scored[:top_k]
+        ]
 
         if len(results) < 2 and recent_fallback_days > 0:
+            seen = {r["text"] for r in results}
             for text in self.recent(
                 recent_fallback_days, 3, role_id=role_id, session_id=session_id
             ):
-                if text not in results:
-                    results.append(text)
+                if text not in seen:
+                    results.append({"text": text, "kind": "turn", "score": 0.0})
+                    seen.add(text)
         return results[:top_k]
 
     def recent(

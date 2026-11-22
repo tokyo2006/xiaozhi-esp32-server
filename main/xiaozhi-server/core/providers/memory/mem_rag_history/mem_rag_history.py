@@ -81,7 +81,7 @@ class MemoryProvider(MemoryProviderBase):
         self.summary_min_turns = int(cfg.get("summary_min_turns", 4))
         self.summary_max_chars = int(cfg.get("summary_max_chars", 300))
         self.retention_days = float(cfg.get("retention_days", 0))
-        self._last_injection = None
+        self._last_injection = {}
         self._last_prune = 0.0
 
     # ---------- 身份 ----------
@@ -150,7 +150,7 @@ class MemoryProvider(MemoryProviderBase):
             fallback_days = 0.0
 
         try:
-            hits = self._store.search(
+            docs = self._store.search_docs(
                 query,
                 top_k=self.top_k_turns,
                 half_life_days=self.half_life_days,
@@ -164,22 +164,36 @@ class MemoryProvider(MemoryProviderBase):
         except Exception as exc:
             logger.bind(tag=TAG).error(f"查询记忆失败: {exc}")
             return ""
-        if not hits:
+        if not docs:
             return ""
 
+        # 最多保留 1 条会话备忘，其余名额给具体轮次
+        summaries = [d for d in docs if d["kind"] == "session"][:1]
+        turns = [d for d in docs if d["kind"] != "session"]
+        chosen = sorted(turns + summaries, key=lambda d: d["score"], reverse=True)
+
+        budget = self.max_chars - len(_HEADER) - len(_FOOTER) - 2
         lines = []
-        for text in hits:
+        for doc in chosen:
+            text = doc["text"]
+            if text in lines:
+                continue
             candidate = "\n".join(lines + [text])
-            if len(_HEADER) + 1 + len(candidate) + 1 + len(_FOOTER) > self.max_chars:
+            if len(candidate) <= budget:
+                lines.append(text)
+            elif not lines and budget > 20:
+                # 只有超长命中时截断，而不是整次注入空白
+                lines.append(text[:budget])
                 break
-            lines.append(text)
+            # 装不下就跳过，继续试下一条
         if not lines:
             return ""
 
         body = "\n".join([_HEADER] + lines + [_FOOTER])
-        if body == self._last_injection:
+        key = self.role_id or ""
+        if body == self._last_injection.get(key):
             return ""
-        self._last_injection = body
+        self._last_injection[key] = body
         return body
 
     async def save_memory(self, msgs, session_id=None):
