@@ -193,10 +193,10 @@ plugins:
   # Outcrawl API Key申请：https://outcrawl.ai
   # SpecStream API Key申请：https://specstream.ai/signup?src=xiaozhi-esp32-server
   web_search:
-    # 搜索源：bing（免密钥）/ metaso / tavily / serply / outcrawl / specstream
-    provider: "bing"
+    # 搜索源：deepseek（推荐，复用 LLM 的 key，5元/1000次）/ bing（免密钥兜底）/ metaso / tavily / serply / outcrawl / specstream
+    provider: "deepseek"
     # 工具描述，用于告知LLM何时调用此工具，可根据需要自定义
-    description: "联网搜索工具。当用户明确需要联网搜索问题时使用此工具。"
+    description: "联网搜索工具。当用户说「搜一下」「查一下」「百度一下」「网上查查」「最新消息」，或询问实时/近期信息（新闻、价格、赛事、人物近况、政策、产品发布、行情），或你不确定、可能过时的事实时，必须调用此工具，不要凭记忆回答。搜索后依据结果作答，并说明消息来源。"
     # 返回结果数量（默认5）
     max_results: 5
     # bing 不需要 key；其它搜索源填对应 API Key

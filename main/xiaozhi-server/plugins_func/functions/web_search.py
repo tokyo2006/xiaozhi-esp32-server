@@ -16,7 +16,10 @@ TAG = __name__
 logger = setup_logging()
 
 _DEFAULT_DESCRIPTION = (
-    "联网搜索工具。当用户明确需要联网搜索问题时使用此工具。"
+    "联网搜索工具。当用户说「搜一下」「查一下」「百度一下」「网上查查」「最新消息」，"
+    "或询问实时/近期信息（新闻、价格、赛事、人物近况、政策、产品发布、行情），"
+    "或你不确定、可能过时的事实时，必须调用此工具，不要凭记忆回答。"
+    "搜索后依据结果作答，并说明消息来源。"
 )
 
 WEB_SEARCH_FUNCTION_DESC = {
@@ -85,6 +88,67 @@ async def _search_bing(query: str, max_results: int) -> str:
         )
     response.raise_for_status()
     return _parse_bing_html(response.text, max_results)
+
+
+def _format_deepseek_results(data: dict, max_results: int) -> str:
+    """Render DeepSeek Search API results into compact text for the LLM."""
+    results = (data or {}).get("results") or []
+    lines = ["【联网搜索结果】"]
+    count = 0
+    for item in results:
+        title = (item.get("title") or "").strip()
+        if not title:
+            continue
+        summary = " ".join(
+            (item.get("summary") or item.get("snippet") or "").split()
+        )
+        count += 1
+        lines.append(f"{count}. 标题：{title}")
+        if summary:
+            lines.append(f"   摘要：{summary[:200]}")
+        meta = " · ".join(
+            part
+            for part in (
+                (item.get("site_name") or "").strip(),
+                (item.get("date") or "")[:10],
+            )
+            if part
+        )
+        if meta:
+            lines.append(f"   来源：{meta}")
+        if count >= max_results:
+            break
+    if count == 0:
+        return "未找到相关搜索结果。"
+    return "\n".join(lines)
+
+
+async def _search_deepseek(api_key: str, query: str, max_results: int) -> str:
+    """DeepSeek 自研搜索引擎（Search API，需 DeepSeek API Key）。"""
+    url = "https://api.deepseek.com/v1/tools/search"
+    headers = {
+        "Authorization": f"Bearer {api_key}",
+        "Content-Type": "application/json",
+    }
+    payload = {
+        "query": query,
+        "count": max(1, min(int(max_results or 5), 50)),
+        "need_content": False,
+    }
+    async with httpx.AsyncClient(timeout=httpx.Timeout(20.0, connect=5.0)) as client:
+        response = await client.post(url, json=payload, headers=headers)
+    response.raise_for_status()
+    return _format_deepseek_results(response.json(), payload["count"])
+
+
+def _deepseek_key_from_llm(config: dict) -> str:
+    """复用当前 DeepSeek LLM 的 key，避免重复配置。"""
+    selected = (config.get("selected_module") or {}).get("LLM")
+    llm = (config.get("LLM") or {}).get(selected) or {}
+    url = (llm.get("url") or llm.get("base_url") or "").lower()
+    if "deepseek.com" not in url:
+        return ""
+    return llm.get("api_key") or ""
 
 
 async def _search_metaso(api_key: str, query: str, max_results: int) -> str:
@@ -311,7 +375,10 @@ async def web_search(conn: "ConnectionHandler", query: str = None):
     logger.bind(tag=TAG).info(f"web_search 配置 | provider={provider} | max_results={max_results} | config_keys={list(web_search_config.keys())}")
 
     api_key = web_search_config.get("api_key", "")
-    if provider != "bing" and not api_key:
+    if not api_key:
+        # deepseek / bing 可免额外配置：前者直接复用当前 LLM 的 key
+        api_key = _deepseek_key_from_llm(conn.config)
+    if provider not in ("bing", "deepseek") and not api_key:
         return ActionResponse(
             Action.REQLLM,
             "联网搜索功能未配置API Key，请在配置文件中填写。",
@@ -319,7 +386,15 @@ async def web_search(conn: "ConnectionHandler", query: str = None):
         )
 
     try:
-        if provider == "bing":
+        if provider == "deepseek":
+            if not api_key:
+                return ActionResponse(
+                    Action.REQLLM,
+                    "联网搜索需要 DeepSeek API Key，请在 plugins.web_search.api_key 填写。",
+                    None,
+                )
+            result_text = await _search_deepseek(api_key, query, max_results)
+        elif provider == "bing":
             result_text = await _search_bing(query, max_results)
         elif provider == "metaso":
             result_text = await _search_metaso(api_key, query, max_results)
