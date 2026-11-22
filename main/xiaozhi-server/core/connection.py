@@ -790,6 +790,12 @@ class ConnectionHandler:
 
         return asr
 
+    def _speaker_prompt_config(self):
+        cfg = dict(self.config.get("voiceprint", {}) or {})
+        if getattr(self, "face_enabled", False):
+            cfg["enabled"] = True
+        return cfg
+
     def _initialize_voiceprint(self):
         """为当前连接初始化声纹识别"""
         try:
@@ -1149,6 +1155,7 @@ class ConnectionHandler:
             if depth == 0 and query:
                 face_cfg = self.config.get("faces", {}) or {}
                 if face_cfg.get("enabled"):
+                    self.face_enabled = True
                     self.face_name = identify_face(
                         face_cfg.get("url", ""),
                         timeout=float(face_cfg.get("timeout", 3)),
@@ -1185,7 +1192,7 @@ class ConnectionHandler:
                 llm_responses = self.llm.response_with_functions(
                     self.session_id,
                     self.dialogue.get_llm_dialogue_with_memory(
-                        memory_str, self.config.get("voiceprint", {}), speaker_for_system
+                        memory_str, self._speaker_prompt_config(), speaker_for_system
                     ),
                     functions=functions,
                 )
@@ -1193,7 +1200,7 @@ class ConnectionHandler:
                 llm_responses = self.llm.response(
                     self.session_id,
                     self.dialogue.get_llm_dialogue_with_memory(
-                        memory_str, self.config.get("voiceprint", {}), speaker_for_system
+                        memory_str, self._speaker_prompt_config(), speaker_for_system
                     ),
                 )
         except Exception as e:

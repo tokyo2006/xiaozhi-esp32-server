@@ -162,6 +162,15 @@ class Dialogue:
                         "\n</speakers_info>"
                     )
                     full_prompt += speakers_info
+                elif (voiceprint_config.get("enabled")
+                      or voiceprint_config.get("model_path")
+                      or voiceprint_config.get("url")):
+                    # 已启用识人但这轮没认出来：禁止猜名字
+                    full_prompt += (
+                        "\n<speakers_info>\n当前未识别说话人。不要猜测或称呼具体名字，"
+                        "也不要根据历史对话推断；用户问“我是谁”时就说没认出来，"
+                        "请他告诉我称呼。\n</speakers_info>"
+                    )
             except:
                 pass
 
