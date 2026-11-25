@@ -58,6 +58,9 @@ def _config(conn) -> dict:
         "cache_max_mb": int(cfg.get("cache_max_mb") or 400),
         "say_intro": bool(cfg.get("say_intro", True)),
         "timeout": float(cfg.get("timeout") or 60),
+        # 统一转码成 mp3：一首无损 flac 有 50MB+，转 192k 后约 6MB，下载和解码都快
+        "stream_format": str(cfg.get("stream_format") or "mp3"),
+        "max_bit_rate": int(cfg.get("max_bit_rate") or 192),
     }
 
 
@@ -177,7 +180,8 @@ async def _random_pool(cfg, client) -> list:
 
 
 async def _download(cfg, client, song: dict) -> Path:
-    suffix = (song.get("suffix") or "mp3").lstrip(".")
+    stream_format = cfg.get("stream_format") or ""
+    suffix = stream_format or (song.get("suffix") or "mp3").lstrip(".")
     cache_dir = Path(cfg["cache_dir"])
     cache_dir.mkdir(parents=True, exist_ok=True)
     target = cache_dir / f"{song.get('id', 'unknown')}.{suffix}"
@@ -186,6 +190,10 @@ async def _download(cfg, client, song: dict) -> Path:
 
     url = f"{cfg['base_url']}/rest/stream.view"
     params = {**_auth_params(cfg), "id": song.get("id")}
+    if stream_format:
+        params["format"] = stream_format
+    if cfg.get("max_bit_rate"):
+        params["maxBitRate"] = cfg["max_bit_rate"]
     tmp = target.with_name(target.name + ".part")
     async with client.stream("GET", url, params=params, timeout=cfg["timeout"]) as resp:
         resp.raise_for_status()
