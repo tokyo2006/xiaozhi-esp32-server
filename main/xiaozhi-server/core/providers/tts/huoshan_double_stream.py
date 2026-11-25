@@ -147,6 +147,8 @@ class TTSProvider(TTSProviderBase):
         self._pending_prefix = ""
         self.appId = config.get("appid")
         self.access_token = config.get("access_token")
+        # 新版控制台只下发 API Key，鉴权头改为 X-Api-Key；旧版的 appid+access_token 仍兼容。
+        self.api_key = config.get("api_key")
         self.cluster = config.get("cluster")
         self.resource_id = config.get("resource_id")
         self.resource_type = True if self.resource_id == "seed-tts-2.0" else False
@@ -203,7 +205,7 @@ class TTSProvider(TTSProviderBase):
         self.enable_ws_reuse = False if str(enable_ws_reuse_value).lower() == 'false' else True
         self.tts_text = ""
 
-        model_key_msg = check_model_key("TTS", self.access_token)
+        model_key_msg = check_model_key("TTS", self.api_key or self.access_token)
         if model_key_msg:
             logger.bind(tag=TAG).error(model_key_msg)
 
@@ -234,12 +236,7 @@ class TTSProvider(TTSProviderBase):
             # 建立新连接前取消旧监听任务
             await self._cancel_monitor_task()
 
-            ws_header = {
-                "X-Api-App-Key": self.appId,
-                "X-Api-Access-Key": self.access_token,
-                "X-Api-Resource-Id": self.resource_id,
-                "X-Api-Connect-Id": uuid.uuid4(),
-            }
+            ws_header = self._ws_headers()
             self.ws = await websockets.connect(
                 self.ws_url, additional_headers=ws_header, max_size=1000000000
             )
@@ -256,6 +253,22 @@ class TTSProvider(TTSProviderBase):
             self.ws = None
             raise
     
+    def _ws_headers(self):
+        """新版控制台用 X-Api-Key；旧版控制台用 appid + access_token。"""
+        if self.api_key:
+            return {
+                "X-Api-Key": self.api_key,
+                "X-Api-Resource-Id": self.resource_id,
+                "X-Api-Connect-Id": str(uuid.uuid4()),
+                "X-Control-Require-Usage-Tokens-Return": "*",
+            }
+        return {
+            "X-Api-App-Key": self.appId,
+            "X-Api-Access-Key": self.access_token,
+            "X-Api-Resource-Id": self.resource_id,
+            "X-Api-Connect-Id": str(uuid.uuid4()),
+        }
+
     async def finish_connection(self):
         """发送 FinishConnection 事件，等待服务端返回 EVENT_ConnectionFinished"""
         try:
@@ -790,12 +803,7 @@ class TTSProvider(TTSProviderBase):
 
             async def _generate_audio():
                 # 创建新的WebSocket连接
-                ws_header = {
-                    "X-Api-App-Key": self.appId,
-                    "X-Api-Access-Key": self.access_token,
-                    "X-Api-Resource-Id": self.resource_id,
-                    "X-Api-Connect-Id": uuid.uuid4(),
-                }
+                ws_header = self._ws_headers()
                 ws = await websockets.connect(
                     self.ws_url, additional_headers=ws_header, max_size=1000000000
                 )
