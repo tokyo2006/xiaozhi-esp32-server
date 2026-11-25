@@ -15,6 +15,8 @@ import com.baomidou.mybatisplus.core.metadata.IPage;
 
 import lombok.AllArgsConstructor;
 import xiaozhi.common.constant.Constant;
+import xiaozhi.common.redis.RedisKeys;
+import xiaozhi.common.redis.RedisUtils;
 import xiaozhi.common.exception.ErrorCode;
 import xiaozhi.common.exception.RenException;
 import xiaozhi.common.page.PageData;
@@ -37,6 +39,14 @@ import xiaozhi.modules.sys.service.SysParamsService;
 public class SysParamsServiceImpl extends BaseServiceImpl<SysParamsDao, SysParamsEntity> implements SysParamsService {
     private final SysParamsRedis sysParamsRedis;
     private final AgentPluginMappingService agentPluginMappingService;
+    private final RedisUtils redisUtils;
+
+    /**
+     * 参数变更后必须让服务端配置缓存失效，否则服务端重启后仍会读到旧值（server:config 无失效逻辑）。
+     */
+    private void evictServerConfig() {
+        redisUtils.delete(RedisKeys.getServerConfigKey());
+    }
 
     @Override
     public PageData<SysParamsDTO> page(Map<String, Object> params) {
@@ -82,6 +92,7 @@ public class SysParamsServiceImpl extends BaseServiceImpl<SysParamsDao, SysParam
         insert(entity);
 
         sysParamsRedis.set(entity.getParamCode(), entity.getParamValue());
+        evictServerConfig();
     }
 
     @Override

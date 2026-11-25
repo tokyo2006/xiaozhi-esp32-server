@@ -375,6 +375,8 @@ public class AgentServiceImpl extends BaseServiceImpl<AgentDao, AgentEntity> imp
 
         // 锁定后查询现有实体和关联配置
         AgentEntity existingEntity = this.getAgentById(agentId);
+        // 智能体改动（音色/提示词/模型）后服务端配置缓存需要失效
+        redisUtils.delete(RedisKeys.getServerConfigKey());
         if (createSnapshot) {
             int currentVersionNo = agentSnapshotService.getCurrentVersionNo(agentId);
             agentSnapshotService.createSnapshot(agentId, currentVersionNo == 0 ? "initial" : "current");

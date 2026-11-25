@@ -478,6 +478,8 @@ public class ModelConfigServiceImpl extends BaseServiceImpl<ModelConfigDao, Mode
     private void clearModelCache(String id) {
         redisUtils.delete(RedisKeys.getModelConfigById(id));
         redisUtils.delete(RedisKeys.getModelNameById(id));
+        // 服务端配置里也带着模型目录，一并失效
+        redisUtils.delete(RedisKeys.getServerConfigKey());
     }
 
     /**
