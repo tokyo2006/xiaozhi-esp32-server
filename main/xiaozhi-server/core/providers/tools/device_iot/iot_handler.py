@@ -12,6 +12,26 @@ TAG = __name__
 logger = setup_logging()
 
 
+def _normalize_parameters(descriptors):
+    """MCP 风格的 parameters 是数组，旧协议是字典；统一成字典再往下走。"""
+    for descriptor in descriptors or []:
+        methods = descriptor.get("methods") if isinstance(descriptor, dict) else None
+        if not isinstance(methods, dict):
+            continue
+        for info in methods.values():
+            if not isinstance(info, dict):
+                continue
+            params = info.get("parameters")
+            if isinstance(params, list):
+                info["parameters"] = {
+                    item["name"]: {"description": item.get("description", ""),
+                                   "type": item.get("type", "string")}
+                    for item in params
+                    if isinstance(item, dict) and item.get("name")
+                }
+    return descriptors
+
+
 async def handleIotDescriptors(conn: "ConnectionHandler", descriptors):
     """处理物联网描述"""
     wait_max_time = 5
@@ -26,6 +46,7 @@ async def handleIotDescriptors(conn: "ConnectionHandler", descriptors):
             logger.bind(tag=TAG).debug("连接对象没有func_handler")
             return
 
+    descriptors = _normalize_parameters(descriptors)
     functions_changed = False
 
     for descriptor in descriptors:
