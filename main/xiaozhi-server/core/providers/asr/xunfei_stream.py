@@ -50,7 +50,8 @@ class ASRProvider(ASRProviderBase):
             "domain": config.get("domain", "slm"),
             "language": config.get("language", "zh_cn"),
             "accent": config.get("accent", "mandarin"),
-            "result": {"encoding": "utf8", "compress": "raw", "format": "plain"},
+            "eos": 1000,
+            "result": {"encoding": "utf8", "compress": "raw", "format": "json"},
         }
 
         self.output_dir = config.get("output_dir", "tmp/")
@@ -58,7 +59,7 @@ class ASRProvider(ASRProviderBase):
 
     def create_url(self) -> str:
         """生成认证URL"""
-        url = "ws://iat.cn-huabei-1.xf-yun.com/v1"
+        url = "wss://iat.cn-huabei-1.xf-yun.com/v1"
         # 生成RFC1123格式的时间戳
         now = datetime.now()
         date = format_date_time(mktime(now.timetuple()))
@@ -128,8 +129,9 @@ class ASRProvider(ASRProviderBase):
             logger.bind(tag=TAG).info(f"正在连接ASR服务: {ws_url[:50]}...")
 
             # 如果为手动模式,设置超时时长为一分钟
-            if conn.client_listen_mode == "manual":
-                self.iat_params["eos"] = 60000
+            # 流式识别靠服务端 VAD 断句：尾静音必须短，否则说完要等一分钟才出结果。
+            # 手动聆听模式才用长尾静音。
+            self.iat_params["eos"] = 60000 if conn.client_listen_mode == "manual" else 1000
 
             self.asr_ws = await websockets.connect(
                 ws_url,
@@ -176,7 +178,7 @@ class ASRProvider(ASRProviderBase):
         audio_b64 = base64.b64encode(audio_data).decode("utf-8")
 
         frame_data = {
-            "header": {"status": status, "app_id": self.app_id},
+            "header": {"status": status, "app_id": self.app_id, "res_id": ""},
             "parameter": {"iat": self.iat_params},
             "payload": {
                 "audio": {"audio": audio_b64, "sample_rate": 16000, "encoding": "raw"}
