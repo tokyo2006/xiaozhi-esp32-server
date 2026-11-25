@@ -1,6 +1,7 @@
 import os
 import re
 import math
+import time
 import uuid
 import queue
 import asyncio
@@ -614,10 +615,40 @@ class TTSProviderBase(ABC):
             os.remove(tts_file)
 
     def _process_before_stop_play_files(self):
-        for audio_datas, text in self.before_stop_play_files:
-            self.tts_audio_queue.put((SentenceType.MIDDLE, audio_datas, text, getattr(self, 'current_sentence_id', None)))
+        # 整段音频文件（本地文件 / 点播歌曲）解码后会被一次性塞满队列，
+        # 经 UDP 瞬间推给设备会造成丢包和周期性断供，听感是卡顿，AEC 参考也失步。
+        # 这里先预缓冲几帧，再按略快于实时的节奏投放，让设备缓冲保持稳定。
+        frames = list(self.before_stop_play_files)
         self.before_stop_play_files.clear()
-        self.tts_audio_queue.put((SentenceType.LAST, [], None, getattr(self, 'current_sentence_id', None)))
+        sentence_id = getattr(self, "current_sentence_id", None)
+
+        if len(frames) <= 20:
+            for audio_datas, text in frames:
+                self.tts_audio_queue.put(
+                    (SentenceType.MIDDLE, audio_datas, text, sentence_id)
+                )
+            self.tts_audio_queue.put((SentenceType.LAST, [], None, sentence_id))
+            return
+
+        lead_frames = 5  # 0.3s 预缓冲
+        speed = 1.08  # 略快于实时，抵消网络抖动
+        started = time.monotonic()
+        sent = 0
+        for audio_datas, text in frames:
+            if getattr(self.conn, "client_abort", False):
+                logger.bind(tag=TAG).info("音频文件播放被用户打断，停止投放")
+                break
+            self.tts_audio_queue.put(
+                (SentenceType.MIDDLE, audio_datas, text, sentence_id)
+            )
+            sent += 1
+            if sent > lead_frames:
+                target = started + (sent - lead_frames) * 0.06 / speed
+                delay = target - time.monotonic()
+                if delay > 0.003:
+                    time.sleep(delay)
+
+        self.tts_audio_queue.put((SentenceType.LAST, [], None, sentence_id))
 
     def _process_remaining_text_stream(
         self, opus_handler: Callable[[bytes], None] = None

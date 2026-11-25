@@ -97,6 +97,16 @@ def _score(query: str, candidate: str) -> float:
     return difflib.SequenceMatcher(None, q, c).ratio()
 
 
+def _display_name(song: dict) -> str:
+    """音乐服务器的标签经常把歌名拆坏（如 artist='…杨宗纬《越过山丘》【Hi'、title='res】'），
+    优先从 artist+title 里取书名号中的内容，其次退回拼接后的截断文本。"""
+    combined = f"{song.get('artist') or ''} {song.get('title') or ''}".strip()
+    matches = re.findall(r"《([^》]{1,30})》", combined)
+    if matches:
+        return max(matches, key=len).strip()
+    return re.sub(r"[\s_]+", " ", combined)[:24] or "未知歌曲"
+
+
 def _clean_title(title: str) -> str:
     """文件名常带 xx《歌名》百万豪装录音棚… 这类噪声，取书名号里的部分。"""
     m = re.search(r"《([^》]{1,30})》", title or "")
@@ -294,7 +304,7 @@ async def play_server_music(conn: "ConnectionHandler", song_name: str = "random"
             response="点歌的时候出错了，换个说法再试一次",
         )
 
-    title = _clean_title(song.get("title") or "")
+    title = _display_name(song)
     conn.logger.bind(tag=TAG).info(
         f"点播: {title} | {song.get('artist')} | {song.get('id')} | {path} "
         f"({path.stat().st_size // 1024}KB)"
