@@ -268,13 +268,21 @@ class TTSProviderBase(ABC):
         self, audio_file_path, callback: Callable[[Any], Any] = None
     ):
         """音频文件转换为PCM编码"""
-        return audio_to_data_stream(audio_file_path, is_opus=False, callback=callback, sample_rate=self.conn.sample_rate, opus_encoder=None)
+        return audio_to_data_stream(
+            audio_file_path, is_opus=False, callback=callback,
+            sample_rate=self.conn.sample_rate, opus_encoder=None,
+            gain_db=getattr(self, "file_gain_db", 0.0),
+            target_dbfs=getattr(self, "file_target_dbfs", -21.0))
 
     def audio_to_opus_data_stream(
         self, audio_file_path, callback: Callable[[Any], Any] = None
     ):
         """音频文件转换为Opus编码"""
-        return audio_to_data_stream(audio_file_path, is_opus=True, callback=callback, sample_rate=self.conn.sample_rate, opus_encoder=self.opus_encoder)
+        return audio_to_data_stream(
+            audio_file_path, is_opus=True, callback=callback,
+            sample_rate=self.conn.sample_rate, opus_encoder=self.opus_encoder,
+            gain_db=getattr(self, "file_gain_db", 0.0),
+            target_dbfs=getattr(self, "file_target_dbfs", -21.0))
 
     def tts_one_sentence(
         self,
@@ -622,6 +630,15 @@ class TTSProviderBase(ABC):
             tts_file: 音频文件路径
             callback: 文件处理函数
         """
+        try:
+            self.file_gain_db = float(self.conn.config.get("music_gain_db", 0) or 0)
+        except (TypeError, ValueError):
+            self.file_gain_db = 0.0
+        target = self.conn.config.get("music_target_dbfs", -21)
+        try:
+            self.file_target_dbfs = None if target in (None, "", 0) else float(target)
+        except (TypeError, ValueError):
+            self.file_target_dbfs = -21.0
         if tts_file.endswith(".p3"):
             p3.decode_opus_from_file_stream(tts_file, callback=callback)
         elif self.conn.audio_format == "pcm":

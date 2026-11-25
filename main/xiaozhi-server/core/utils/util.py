@@ -283,16 +283,17 @@ def extract_json_from_string(input_string):
 
 
 def audio_to_data_stream(
-    audio_file_path, is_opus=True, callback: Callable[[Any], Any] = None, sample_rate=16000, opus_encoder=None
+    audio_file_path, is_opus=True, callback: Callable[[Any], Any] = None, sample_rate=16000,
+    opus_encoder=None, gain_db: float = 0.0, target_dbfs=None
 ) -> None:
     with _ffmpeg_path_override():
         _audio_to_data_stream_inner(
-            audio_file_path, is_opus, callback, sample_rate, opus_encoder
+            audio_file_path, is_opus, callback, sample_rate, opus_encoder, gain_db, target_dbfs
         )
 
 
 def _audio_to_data_stream_inner(
-    audio_file_path, is_opus, callback, sample_rate, opus_encoder
+    audio_file_path, is_opus, callback, sample_rate, opus_encoder, gain_db=0.0, target_dbfs=None
 ):
     file_type = os.path.splitext(audio_file_path)[1]
     if file_type:
@@ -301,6 +302,15 @@ def _audio_to_data_stream_inner(
     audio = AudioSegment.from_file(
         audio_file_path, format=file_type, parameters=["-nostdin"]
     )
+    # 点播音乐统一响度：曲库之间能差 10dB，太响的歌会把唤醒词盖住。
+    # 先拉到目标 dBFS（默认 -21），再叠加手动偏移。
+    if target_dbfs is not None:
+        try:
+            audio = audio.apply_gain(float(target_dbfs) - float(audio.dBFS))
+        except Exception:
+            pass
+    if gain_db:
+        audio = audio.apply_gain(float(gain_db))
     audio = audio.set_channels(1).set_frame_rate(sample_rate).set_sample_width(2)
     pcm_to_data_stream(audio.raw_data, is_opus, callback, sample_rate, opus_encoder)
 
