@@ -78,6 +78,21 @@ async def get_config_from_api_async(config):
             "auth_key": config["server"].get("auth_key", ""),
         }
     config_data["server"]["auth"] = {"enabled": auth_enabled}
+
+    # 控制台的模型/智能体配置里没有这些本地段落：人脸、声纹、自定义插件。
+    # 不合并的话切到数据库模式后人脸识别、声纹、提醒/跟随工具会全部失效。
+    for key in ("faces", "voiceprint"):
+        if not config_data.get(key) and config.get(key):
+            config_data[key] = config[key]
+    config_data["_local_plugins"] = config.get("plugins", {}) or {}
+    config_data["_local_functions"] = (
+        ((config.get("Intent") or {}).get("function_call") or {}).get("functions") or []
+    )
+    # 声纹服务地址以控制台参数 server.voice_print 为准
+    vp_url = (config_data.get("server") or {}).get("voice_print")
+    if vp_url and vp_url != "null":
+        config_data.setdefault("voiceprint", {})
+        config_data["voiceprint"]["url"] = vp_url
     # 如果服务器没有prompt_template，则从本地配置读取
     if not config_data.get("prompt_template"):
         config_data["prompt_template"] = config.get("prompt_template")

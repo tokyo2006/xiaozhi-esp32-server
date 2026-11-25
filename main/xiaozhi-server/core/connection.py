@@ -908,6 +908,16 @@ class ConnectionHandler:
                 plugin_from_server = private_config.get("plugins", {})
                 for plugin, config_str in plugin_from_server.items():
                     plugin_from_server[plugin] = json.loads(config_str)
+                # 管理后台的插件目录只有系统插件，自定义工具（提醒/跟随/记忆/搜索）
+                # 从本地配置补进来，否则切到数据库模式后这些工具会消失。
+                for name, local_cfg in (self.config.get("_local_plugins") or {}).items():
+                    if name not in plugin_from_server:
+                        plugin_from_server[name] = dict(local_cfg) if isinstance(local_cfg, dict) else {}
+                # 有些工具（提醒/记忆回查/角色切换）只有函数注册，没有插件配置段，
+                # 按本地 functions 列表补齐，避免数据库模式下静默丢失。
+                for name in (self.config.get("_local_functions") or []):
+                    if name not in plugin_from_server:
+                        plugin_from_server[name] = {}
                 # 将模块级别的插件配置复制到各具体函数名，
                 # 方便后续 per-function 查找描述、news_sources 等配置
                 for module_name, func_names in module_func_map.items():
