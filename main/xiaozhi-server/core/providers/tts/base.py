@@ -476,6 +476,8 @@ class TTSProviderBase(ABC):
                 if isinstance(audio_datas, bytes):
                     enqueue_audio.append(audio_datas)
 
+                if sentence_type == SentenceType.LAST:
+                    self.conn.playing_long_audio = False
                 # 发送音频（连续帧按实时节奏投放，避免突发）
                 if isinstance(audio_datas, bytes) and audio_datas:
                     self._pace_audio_send()
@@ -639,6 +641,8 @@ class TTSProviderBase(ABC):
         # 这里可能运行在 asyncio 事件循环里，绝不能 sleep。
         # 整段音频先入队，由 _audio_play_priority_thread 按实时节奏发送。
         sentence_id = getattr(self, "current_sentence_id", None)
+        if len(self.before_stop_play_files) > 20:
+            self.conn.playing_long_audio = True
         for audio_datas, text in self.before_stop_play_files:
             self.tts_audio_queue.put(
                 (SentenceType.MIDDLE, audio_datas, text, sentence_id)

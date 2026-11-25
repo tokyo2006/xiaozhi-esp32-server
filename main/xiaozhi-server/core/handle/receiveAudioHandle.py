@@ -15,6 +15,13 @@ TAG = __name__
 
 
 async def handleAudioMessage(conn: "ConnectionHandler", pcm_frame):
+    # 板端播放期间会持续上行原始麦克风，用于本地唤醒词打断（interrupt_playback）。
+    # 非服务端 AEC 模式下这些帧里只有音乐/回声，送进 ASR 会把歌声识别成提问，
+    # 导致自问自答；打断由板端唤醒后发的 abort 消息完成，这里直接丢弃即可。
+    if (getattr(conn, "client_is_speaking", False)
+            or getattr(conn, "playing_long_audio", False)) \
+            and not getattr(conn, "client_aec", False):
+        return
     # 当前片段是否有人说话
     have_voice = conn.vad.is_vad(conn, pcm_frame)
     # 如果设备刚刚被唤醒，短暂忽略VAD检测

@@ -12,6 +12,7 @@ async def handleAbortMessage(conn: "ConnectionHandler"):
     conn.close_after_chat = False
     conn.client_abort = True
     conn.clear_queues()
+    conn.playing_long_audio = False
     # 打断客户端说话状态
     await conn.websocket.send(
         json.dumps({"type": "tts", "state": "stop", "session_id": conn.session_id})

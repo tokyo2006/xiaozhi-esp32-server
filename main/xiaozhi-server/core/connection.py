@@ -117,6 +117,9 @@ class ConnectionHandler:
         # 客户端状态相关
         self.client_abort = False
         self.client_is_speaking = False
+        # 正在给设备推一段长音频（点播歌曲）；这段时间设备会持续上行原始
+        # 麦克风用于本地唤醒打断，服务端不应把音乐送进 ASR。
+        self.playing_long_audio = False
         self.client_listen_mode = "auto"
         self.client_aec = False  # 是否启用了服务端AEC
         # 设备从收到音频到真正放出来有一段缓冲（鸭子预缓冲 1000ms + 网络抖动），
