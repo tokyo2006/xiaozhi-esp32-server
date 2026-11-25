@@ -119,6 +119,16 @@ class ConnectionHandler:
         self.client_is_speaking = False
         self.client_listen_mode = "auto"
         self.client_aec = False  # 是否启用了服务端AEC
+        # 设备从收到音频到真正放出来有一段缓冲（鸭子预缓冲 1000ms + 网络抖动），
+        # 而参考缓存按“发送时刻”做 key，匹配时必须把这段落差补上。
+        server_cfg = self.config.get("server") or {}
+        try:
+            latency = self.config.get(
+                "aec_ref_latency_ms", server_cfg.get("aec_ref_latency_ms", 900)
+            )
+            self.aec_ref_latency_ms = max(0, int(latency))
+        except (TypeError, ValueError):
+            self.aec_ref_latency_ms = 900
 
         # 线程任务相关
         self.loop = None  # 在 handle_connection 中获取运行中的事件循环
@@ -443,8 +453,14 @@ class ConnectionHandler:
             # ========== 匹配参考帧（对数功率谱匹配） ==========
             n = len(mic_audio)
 
-            # 找最接近的timestamp作为起点
-            closest_idx = min(range(len(sorted_timestamps)), key=lambda i: abs(sorted_timestamps[i] - timestamp))
+            # 找最接近（timestamp - 播放延迟）的参考帧作为起点
+            target_ts = (int(timestamp) - self.aec_ref_latency_ms) % (2 ** 32)
+
+            def _dist(ts):
+                d = abs(ts - target_ts)
+                return min(d, 2 ** 32 - d)
+
+            closest_idx = min(range(len(sorted_timestamps)), key=lambda i: _dist(sorted_timestamps[i]))
 
             # 预计算 mic_audio 的对数功率谱（循环内共用，避免重复FFT）
             mic_window = np.hanning(n)
