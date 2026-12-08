@@ -320,6 +320,16 @@ async def play_server_music(conn: "ConnectionHandler", song_name: str = "random"
     intro = f"请欣赏《{title}》" if cfg["say_intro"] else None
     _enqueue(conn, path, intro)
 
+    # 告诉板端进入"音乐模式"：只有这种长音频播放时才允许因疑似唤醒而压低音量，
+    # 普通的 TTS 回复不能被自己念的内容触发闪避（实测会把自己说小声）。
+    try:
+        import json
+        await conn.websocket.send(json.dumps({
+            "type": "music", "state": "start", "session_id": conn.session_id,
+        }))
+    except Exception:
+        pass
+
     try:
         _evict(Path(cfg["cache_dir"]), cfg["cache_max_mb"])
     except Exception:
