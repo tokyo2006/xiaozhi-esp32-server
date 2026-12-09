@@ -97,7 +97,9 @@ class ListenTextMessageHandler(TextMessageHandler):
                 # 设备主动播报提醒：[reminder] <id> <text>；台词由服务端提前写好，
                 # 这里不经过 LLM。
                 if original_text.startswith("[reminder]"):
-                    line = spoken_line(conn.config, original_text[len("[reminder]"):])
+                    payload = original_text[len("[reminder]"):].strip()
+                    reminder_ref = payload.split(" ", 1)[0]
+                    line = spoken_line(conn.config, payload)
                     conn.logger.bind(tag=TAG).info(f"收到提醒播报请求: {line}")
                     if not line:
                         await send_tts_message(conn, "stop", None)
@@ -119,6 +121,13 @@ class ListenTextMessageHandler(TextMessageHandler):
                         conn.tts.tts_text_queue.put(TTSMessageDTO(sentence_id=conn.sentence_id, sentence_type=SentenceType.FIRST, content_type=ContentType.ACTION))
                         conn.tts.tts_one_sentence(conn, ContentType.TEXT, content_detail=line)
                         conn.tts.tts_text_queue.put(TTSMessageDTO(sentence_id=conn.sentence_id, sentence_type=SentenceType.LAST, content_type=ContentType.ACTION))
+                        # 服务端已把这条提醒交给 TTS，直接确认；不再依赖板端 ACK
+                        # （板端在 LISTENING 状态下等不到 speaking，ACK 会丢）。
+                        try:
+                            from core.reminders.paths import store_for
+                            store_for(conn.config).ack(reminder_ref)
+                        except Exception as exc:
+                            conn.logger.bind(tag=TAG).warning(f"提醒确认失败: {exc}")
 
                     conn.dialogue.put(Message(role="assistant", content=line))
                     return

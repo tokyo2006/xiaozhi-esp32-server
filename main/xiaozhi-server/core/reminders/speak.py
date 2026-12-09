@@ -11,7 +11,8 @@ logger = setup_logging()
 
 def spoken_line(config: dict, payload: str) -> str:
     """Prefer the line the LLM wrote; fall back to the stored text, then the payload."""
-    rid, _, fallback = str(payload or "").partition(" ")
+    payload = str(payload or "").strip()          # [reminder] 后面带前导空格
+    rid, _, fallback = payload.partition(" ")
     rid, fallback = rid.strip(), fallback.strip()
     row = {}
     if rid:
