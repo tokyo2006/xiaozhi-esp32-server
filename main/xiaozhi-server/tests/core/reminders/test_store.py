@@ -159,3 +159,12 @@ def test_client_id_round_trip(tmp_path):
     assert s.client_id("dev") == ""
     s.set_client_id("dev", "GID_X@@@14_b5@@@x")
     assert s.client_id("dev") == "GID_X@@@14_b5@@@x"
+
+
+def test_poll_skips_a_reminder_that_was_already_pushed(tmp_path):
+    s = _s(tmp_path)
+    now = time.time()
+    rid = s.add("dev", "关火", now + 1)
+    s.mark_pushed(rid, now=now + 2)
+    assert s.due("dev", now=now + 3) == []
+    assert [r["id"] for r in s.due("dev", now=now + 200)] == [rid]

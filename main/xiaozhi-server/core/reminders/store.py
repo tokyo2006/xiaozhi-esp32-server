@@ -16,6 +16,7 @@ TAG = __name__
 logger = setup_logging()
 
 GRACE_SECONDS = 1800
+POLL_SKIP_SECONDS = 120
 
 _REPEATS = {"none", "daily", "weekdays", "weekly", "monthly", "yearly", "yearly_nth"}
 
@@ -248,6 +249,10 @@ class ReminderStore:
         out = []
         for row in rows:
             if row["due_at"] > now:
+                continue
+            pushed_at = row.get("pushed_at")
+            if pushed_at and now - pushed_at < POLL_SKIP_SECONDS:
+                # 已经推给设备了，等它的 ACK；两分钟内轮询不重复播。
                 continue
             if now - row["due_at"] > GRACE_SECONDS:
                 try:
