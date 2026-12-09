@@ -94,14 +94,25 @@ sequenceDiagram
     S->>G: POST /api/commands/{clientId}
     G->>D: MQTT tools/call self.remote_wakeup
     D->>D: 打断当前对话或播放
-    D->>S: listen/detect text=[reminder] 喝水
-    S->>S: 取 spoken_text 原文兜底 不调 LLM
+    D->>S: listen/detect text=[reminder] 3f2a9c81
+    S->>S: 按 id 取 spoken_text 缺失则念原文
     S-->>D: TTS 音频 UDP
     D->>D: 播报 加头颈动作
     D->>S: POST /api/reminders/ack
     S->>DB: delivered_at=now
     end
 ```
+
+## 第 4 步的线上消息
+
+设备在音频通道打开后，通过 MQTT 发一条 `listen/detect`：
+
+```json
+{"session_id": "…", "type": "listen", "state": "detect", "text": "[reminder] 3f2a9c81"}
+```
+
+- 服务端只按 `state=detect` + `text` 前缀分流：`[device_call]` 念原文，`[reminder]` 按 id 查 `spoken_text`。
+- 这条消息是"设备已就绪"的信号；没有它，服务端不会向空闲设备推音频。
 
 ## 到期处理流程
 
@@ -138,6 +149,7 @@ flowchart TD
 4. **台词提前生成，到期路径不调 LLM**（用户决定）：到期前 60 秒由 LLM 写好并存入 `spoken_text`；到点只把它交给现有流式 TTS（`tts_one_sentence`），不发起 LLM 请求，因此没有 LLM 延迟，也不需要 LLM 超时兜底。没生成出来就念原文。
 5. **`self.remote_wakeup` 不暴露给 LLM**：它只用于网关下发，不加入 `tools/list`，否则模型可能自己唤醒自己，形成递归。
 6. **网关鉴权**：token = `sha256(本地日期 + MQTT_SIGNATURE_KEY)`，每次调用现算（跨零点会变）。密钥放服务端配置，`clientId` 从设备绑定信息取。
+7. **`[reminder]` 带的是提醒 id，不是文字**（我的判断）：设备把网关下发的 `reason` 原样带回，服务端按 id 查 `spoken_text`；这样重复推送幂等，也不会因文本转义对不上。查不到 id 时才回退念提醒原文。
 
 ## 改动点
 
