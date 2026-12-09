@@ -1,0 +1,114 @@
+import asyncio
+import hashlib
+import time
+from datetime import datetime
+
+from core.reminders.dispatcher import ReminderDispatcher, auth_token
+from core.reminders.store import ReminderStore
+
+CONFIG = {"server": {"mqtt_gateway_api": "http://gw.local:8007",
+                     "mqtt_signature_key": "s3cret"}}
+
+
+class FakeResponse:
+    def __init__(self, status):
+        self.status_code = status
+
+
+class FakeClient:
+    def __init__(self, status=200):
+        self.status = status
+        self.calls = []
+
+    async def post(self, url, headers=None, json=None):
+        self.calls.append((url, headers, json))
+        return FakeResponse(self.status)
+
+
+def _store(tmp_path):
+    return ReminderStore(str(tmp_path / "r.db"))
+
+
+async def _no_line(*_args, **_kwargs):
+    return ""
+
+
+def test_token_is_daily_and_keyed():
+    now = datetime(2026, 12, 9, 20, 0, 0).timestamp()
+    expected = hashlib.sha256(b"2026-12-09" + b"s3cret").hexdigest()
+    assert auth_token(now, "s3cret") == expected
+    tomorrow = now + 24 * 3600
+    assert auth_token(tomorrow, "s3cret") != expected
+
+
+def test_tick_pushes_due_reminder_with_id_and_text(tmp_path):
+    store = _store(tmp_path)
+    now = time.time()
+    rid = store.add("dev", "喝水", now + 1)
+    store.set_client_id("dev", "GID_X@@@14_b5@@@14_b5")
+    client = FakeClient(200)
+    dispatcher = ReminderDispatcher(CONFIG, store, writer=_no_line, client=client)
+
+    asyncio.run(dispatcher.tick(now=now + 2))
+
+    url, headers, body = client.calls[0]
+    assert url == "http://gw.local:8007/api/commands/GID_X@@@14_b5@@@14_b5"
+    assert headers["Authorization"].startswith("Bearer ")
+    assert body["payload"]["params"]["name"] == "self.remote_wakeup"
+    assert body["payload"]["params"]["arguments"]["reason"] == f"[reminder] {rid} 喝水"
+    assert store.due_all(now=now + 2) == []
+
+
+def test_gateway_error_keeps_the_reminder_pending(tmp_path):
+    store = _store(tmp_path)
+    now = time.time()
+    store.add("dev", "喝水", now + 1)
+    store.set_client_id("dev", "cid")
+    dispatcher = ReminderDispatcher(CONFIG, store, writer=_no_line,
+                                    client=FakeClient(500))
+
+    asyncio.run(dispatcher.tick(now=now + 2))
+
+    assert [r["text"] for r in store.due_all(now=now + 2)] == ["喝水"]
+
+
+def test_push_is_skipped_until_the_device_reports_a_client_id(tmp_path):
+    store = _store(tmp_path)
+    now = time.time()
+    store.add("dev", "喝水", now + 1)
+    client = FakeClient(200)
+    dispatcher = ReminderDispatcher(CONFIG, store, writer=_no_line, client=client)
+
+    asyncio.run(dispatcher.tick(now=now + 2))
+
+    assert client.calls == []
+    assert [r["text"] for r in store.due_all(now=now + 2)] == ["喝水"]
+
+
+def test_tick_writes_the_line_before_the_reminder_is_due(tmp_path):
+    store = _store(tmp_path)
+    now = time.time()
+    rid = store.add("dev", "喝水", now + 30)
+    seen = {}
+
+    async def writer(config, text, due_at, **_kwargs):
+        seen["text"] = text
+        return "早上好，七点啦，该喝水了"
+
+    dispatcher = ReminderDispatcher(CONFIG, store, writer=writer, client=FakeClient(200))
+    asyncio.run(dispatcher.tick(now=now + 1))
+
+    assert seen["text"] == "喝水"
+    assert store.get(rid)["spoken_text"] == "早上好，七点啦，该喝水了"
+
+
+def test_failed_writing_falls_back_to_the_reminder_text(tmp_path):
+    store = _store(tmp_path)
+    now = time.time()
+    rid = store.add("dev", "喝水", now + 30)
+    dispatcher = ReminderDispatcher(CONFIG, store, writer=_no_line, client=FakeClient(200))
+    dispatcher._attempts[rid] = (2, now - 60)
+
+    asyncio.run(dispatcher.tick(now=now + 1))
+
+    assert store.get(rid)["spoken_text"] == "喝水"
