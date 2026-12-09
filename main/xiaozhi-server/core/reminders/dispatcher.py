@@ -123,6 +123,9 @@ class ReminderDispatcher:
         return ok
 
     async def run(self) -> None:
+        url, key = _gateway(self.config)
+        logger.bind(tag=TAG).info(
+            f"提醒推送已启动: {url}（签名密钥{'已配置' if key else '缺失，推送会 401'}）")
         while True:
             try:
                 await self.tick()
