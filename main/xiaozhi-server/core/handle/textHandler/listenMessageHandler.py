@@ -15,6 +15,7 @@ from core.handle.textMessageHandler import TextMessageHandler
 from core.handle.textMessageType import TextMessageType
 from core.utils.util import remove_punctuation_and_length
 from core.providers.tts.dto.dto import ContentType, TTSMessageDTO, SentenceType
+from core.reminders.speak import spoken_line
 
 
 TAG = __name__
@@ -91,6 +92,35 @@ class ListenTextMessageHandler(TextMessageHandler):
 
                     # 添加到对话历史，让模型理解上下文
                     conn.dialogue.put(Message(role="assistant", content=call_text))
+                    return
+
+                # 设备主动播报提醒：[reminder] <id> <text>；台词由服务端提前写好，
+                # 这里不经过 LLM。
+                if original_text.startswith("[reminder]"):
+                    line = spoken_line(conn.config, original_text[len("[reminder]"):])
+                    conn.logger.bind(tag=TAG).info(f"收到提醒播报请求: {line}")
+                    if not line:
+                        await send_tts_message(conn, "stop", None)
+                        conn.client_is_speaking = False
+                        return
+                    conn.incoming_call = True
+                    conn.sentence_id = uuid.uuid4().hex
+
+                    await send_stt_message(conn, line)
+
+                    start_time = time.time()
+                    while time.time() - start_time < 3:
+                        if conn.tts:
+                            break
+                        await asyncio.sleep(0.1)
+
+                    if conn.tts:
+                        conn.tts.store_tts_text(conn.sentence_id, line)
+                        conn.tts.tts_text_queue.put(TTSMessageDTO(sentence_id=conn.sentence_id, sentence_type=SentenceType.FIRST, content_type=ContentType.ACTION))
+                        conn.tts.tts_one_sentence(conn, ContentType.TEXT, content_detail=line)
+                        conn.tts.tts_text_queue.put(TTSMessageDTO(sentence_id=conn.sentence_id, sentence_type=SentenceType.LAST, content_type=ContentType.ACTION))
+
+                    conn.dialogue.put(Message(role="assistant", content=line))
                     return
 
                 # 识别是否是唤醒词

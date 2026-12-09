@@ -1,0 +1,117 @@
+"""主动推送：到点前写台词，到点通过 MQTT 网关叫醒设备。"""
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import time
+from datetime import datetime
+
+import httpx
+
+from config.logger import setup_logging
+from core.reminders.lines import write_line
+from core.reminders.paths import store_for
+
+TAG = __name__
+logger = setup_logging()
+
+DEFAULT_GATEWAY = "http://192.168.50.189:8007"
+LINE_ATTEMPTS = 3
+LINE_RETRY_SECONDS = 30.0
+PUSH_TIMEOUT = 5.0
+
+
+def auth_token(now: float, key: str) -> str:
+    """The gateway's daily token: sha256(local date + signature key)."""
+    day = datetime.fromtimestamp(now).strftime("%Y-%m-%d")
+    return hashlib.sha256((day + str(key or "")).encode()).hexdigest()
+
+
+def _gateway(config: dict) -> tuple[str, str]:
+    server = (config or {}).get("server") or {}
+    url = str(server.get("mqtt_gateway_api") or DEFAULT_GATEWAY).rstrip("/")
+    return url, str(server.get("mqtt_signature_key") or "")
+
+
+class ReminderDispatcher:
+    def __init__(self, config: dict, store=None, *, interval: float = 5.0,
+                 lead: float = 60.0, now=time.time, writer=None, client=None):
+        self.config = config
+        self.store = store or store_for(config)
+        self.interval = interval
+        self.lead = lead
+        self.now = now
+        self.writer = writer or write_line
+        self.client = client
+        self._attempts: dict[str, tuple[int, float]] = {}
+
+    async def tick(self, now: float | None = None) -> None:
+        now = self.now() if now is None else now
+        await self._write_lines(now)
+        await self._push_due(now)
+
+    async def _write_lines(self, now: float) -> None:
+        for row in self.store.needs_line(now, lead=self.lead):
+            rid = row["id"]
+            attempts, last = self._attempts.get(rid, (0, 0.0))
+            if attempts and now - last < LINE_RETRY_SECONDS:
+                continue
+            line = await self.writer(self.config, row["text"], row["due_at"], now=now)
+            if line:
+                self.store.set_spoken_text(rid, line)
+                self._attempts.pop(rid, None)
+                continue
+            attempts += 1
+            self._attempts[rid] = (attempts, now)
+            if attempts >= LINE_ATTEMPTS:
+                # 写不出来就退回原文，保证到点仍然有话说。
+                self.store.set_spoken_text(rid, row["text"])
+                self._attempts.pop(rid, None)
+
+    async def _push_due(self, now: float) -> None:
+        url, key = _gateway(self.config)
+        for row in self.store.due_all(now):
+            client_id = self.store.client_id(row["device_id"])
+            if not client_id:
+                # 设备没上报过 MQTT 标识，交给板端轮询兜底。
+                continue
+            if await self._push(url, key, client_id, row, now):
+                self.store.mark_pushed(row["id"], now)
+
+    async def _push(self, url: str, key: str, client_id: str, row: dict,
+                    now: float) -> bool:
+        reason = f"[reminder] {row['id']} {row['text']}"
+        body = {
+            "type": "mcp",
+            "payload": {
+                "jsonrpc": "2.0",
+                "id": int(now) % 100000,
+                "method": "tools/call",
+                "params": {"name": "self.remote_wakeup",
+                           "arguments": {"reason": reason, "action": "listen"}},
+            },
+        }
+        target = f"{url}/api/commands/{client_id}"
+        headers = {"Authorization": "Bearer " + auth_token(now, key)}
+        try:
+            if self.client is None:
+                async with httpx.AsyncClient(timeout=httpx.Timeout(PUSH_TIMEOUT)) as own:
+                    response = await own.post(target, headers=headers, json=body)
+            else:
+                response = await self.client.post(target, headers=headers, json=body)
+            ok = 200 <= int(response.status_code) < 300
+        except Exception as exc:
+            logger.bind(tag=TAG).warning(f"推送提醒失败: {exc}")
+            return False
+        if not ok:
+            logger.bind(tag=TAG).info(f"网关拒绝推送 {row['id']}: HTTP {response.status_code}")
+        return ok
+
+    async def run(self) -> None:
+        while True:
+            try:
+                await self.tick()
+            except Exception as exc:  # 单次失败不能让推送停摆
+                logger.bind(tag=TAG).error(f"提醒推送循环异常: {exc}")
+            await asyncio.sleep(self.interval)
