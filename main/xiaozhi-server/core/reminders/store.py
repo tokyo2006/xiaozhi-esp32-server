@@ -33,10 +33,20 @@ CREATE TABLE IF NOT EXISTS reminders (
   repeat_weekday INTEGER,
   created_at REAL NOT NULL,
   delivered_at REAL,
+  pushed_at REAL,
+  spoken_text TEXT,
   cancelled INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_reminders_due ON reminders(device_id, due_at);
+CREATE TABLE IF NOT EXISTS device_push (
+  device_id TEXT PRIMARY KEY,
+  client_id TEXT NOT NULL,
+  updated_at REAL NOT NULL
+);
 """
+
+# Columns added after the first release; older databases need ALTER TABLE.
+_ADDED_COLUMNS = (("pushed_at", "REAL"), ("spoken_text", "TEXT"))
 
 
 def _cls_last_day(year: int, month: int) -> int:
@@ -140,6 +150,10 @@ class ReminderStore:
             conn.execute("PRAGMA journal_mode=WAL")
             conn.execute("PRAGMA busy_timeout=3000")
             conn.executescript(_SCHEMA)
+            columns = {row[1] for row in conn.execute("PRAGMA table_info(reminders)")}
+            for name, decl in _ADDED_COLUMNS:
+                if name not in columns:
+                    conn.execute(f"ALTER TABLE reminders ADD COLUMN {name} {decl}")
             conn.commit()
             self._conn = conn
         except Exception as exc:
@@ -248,6 +262,127 @@ class ReminderStore:
             out.append(row)
         return out
 
+    def get(self, reminder_id: str) -> dict:
+        if self._conn is None or not reminder_id:
+            return {}
+        try:
+            with self._lock:
+                row = self._conn.execute(
+                    "SELECT * FROM reminders WHERE id=?", (reminder_id,)
+                ).fetchone()
+            return dict(row) if row else {}
+        except Exception as exc:
+            logger.bind(tag=TAG).error(f"读取提醒失败: {exc}")
+            return {}
+
+    def needs_line(self, now: float | None = None, lead: float = 60.0) -> list[dict]:
+        """Reminders due within `lead` seconds that still have no spoken line."""
+        if self._conn is None:
+            return []
+        now = time.time() if now is None else now
+        try:
+            with self._lock:
+                rows = self._conn.execute(
+                    "SELECT * FROM reminders WHERE cancelled=0 AND delivered_at IS NULL"
+                    " AND spoken_text IS NULL AND due_at>? AND due_at<=? ORDER BY due_at ASC",
+                    (now, now + lead),
+                ).fetchall()
+            return [dict(r) for r in rows]
+        except Exception as exc:
+            logger.bind(tag=TAG).error(f"读取待生成提醒失败: {exc}")
+            return []
+
+    def set_spoken_text(self, reminder_id: str, text: str) -> bool:
+        text = " ".join(str(text or "").split())[:200]
+        if self._conn is None or not reminder_id or not text:
+            return False
+        try:
+            with self._lock:
+                cur = self._conn.execute(
+                    "UPDATE reminders SET spoken_text=? WHERE id=?", (text, reminder_id)
+                )
+                self._conn.commit()
+                return cur.rowcount > 0
+        except Exception as exc:
+            logger.bind(tag=TAG).error(f"写入提醒台词失败: {exc}")
+            return False
+
+    def due_all(self, now: float | None = None, retry_after: float = 120.0) -> list[dict]:
+        """Due reminders across devices, skipping ones pushed recently."""
+        if self._conn is None:
+            return []
+        now = time.time() if now is None else now
+        try:
+            with self._lock:
+                rows = self._conn.execute(
+                    "SELECT * FROM reminders WHERE cancelled=0 AND delivered_at IS NULL"
+                    " AND due_at<=? ORDER BY due_at ASC",
+                    (now,),
+                ).fetchall()
+        except Exception as exc:
+            logger.bind(tag=TAG).error(f"读取到期提醒失败: {exc}")
+            return []
+        out = []
+        for row in rows:
+            item = dict(row)
+            if now - item["due_at"] > GRACE_SECONDS:
+                with self._lock:
+                    self._conn.execute(
+                        "UPDATE reminders SET cancelled=1 WHERE id=?", (item["id"],)
+                    )
+                    self._conn.commit()
+                continue
+            pushed_at = item.get("pushed_at")
+            if pushed_at and now - pushed_at < retry_after:
+                continue
+            out.append(item)
+        return out
+
+    def mark_pushed(self, reminder_id: str, now: float | None = None) -> bool:
+        if self._conn is None or not reminder_id:
+            return False
+        now = time.time() if now is None else now
+        try:
+            with self._lock:
+                cur = self._conn.execute(
+                    "UPDATE reminders SET pushed_at=? WHERE id=?", (now, reminder_id)
+                )
+                self._conn.commit()
+                return cur.rowcount > 0
+        except Exception as exc:
+            logger.bind(tag=TAG).error(f"标记提醒推送失败: {exc}")
+            return False
+
+    def set_client_id(self, device_id: str, client_id: str) -> None:
+        """Remember the MQTT client id the device reports, so pushes can reach it."""
+        if self._conn is None or not device_id or not client_id:
+            return
+        try:
+            with self._lock:
+                self._conn.execute(
+                    "INSERT INTO device_push(device_id,client_id,updated_at) VALUES (?,?,?)"
+                    " ON CONFLICT(device_id) DO UPDATE SET client_id=excluded.client_id,"
+                    " updated_at=excluded.updated_at",
+                    (str(device_id).lower(), str(client_id), time.time()),
+                )
+                self._conn.commit()
+        except Exception as exc:
+            logger.bind(tag=TAG).error(f"记录设备推送标识失败: {exc}")
+
+    def client_id(self, device_id: str) -> str:
+        if self._conn is None or not device_id:
+            return ""
+        try:
+            with self._lock:
+                row = self._conn.execute(
+                    "SELECT client_id FROM device_push WHERE device_id=?",
+                    (str(device_id).lower(),),
+                ).fetchone()
+            return str(row["client_id"]) if row else ""
+        except Exception as exc:
+            logger.bind(tag=TAG).error(f"读取设备推送标识失败: {exc}")
+            return ""
+
     def ack(self, reminder_id: str, now: float | None = None) -> bool:
         if self._conn is None or not reminder_id:
             return False
@@ -268,7 +403,8 @@ class ReminderStore:
                     )
                 else:
                     self._conn.execute(
-                        "UPDATE reminders SET due_at=?, delivered_at=NULL WHERE id=?",
+                        "UPDATE reminders SET due_at=?, delivered_at=NULL, pushed_at=NULL,"
+                        " spoken_text=NULL WHERE id=?",
                         (nxt, reminder_id),
                     )
                 self._conn.commit()

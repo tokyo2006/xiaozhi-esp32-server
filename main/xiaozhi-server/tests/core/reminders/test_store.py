@@ -117,3 +117,45 @@ def test_device_id_is_case_insensitive(tmp_path):
     s = _s(tmp_path)
     rid = s.add("14:B5:CD:F8:00:A1", "喝水", time.time() + 0.1)
     assert [r["id"] for r in s.due("14:b5:cd:f8:00:a1", now=time.time() + 1)] == [rid]
+
+
+def test_needs_line_only_looks_ahead_of_the_lead(tmp_path):
+    s = _s(tmp_path)
+    now = time.time()
+    soon = s.add("dev", "喝水", now + 30)
+    later = s.add("dev", "睡觉", now + 600)
+    assert [r["id"] for r in s.needs_line(now=now)] == [soon]
+    assert later not in [r["id"] for r in s.needs_line(now=now)]
+    s.set_spoken_text(soon, "该喝水啦")
+    assert s.needs_line(now=now) == []
+
+
+def test_due_all_respects_the_retry_window(tmp_path):
+    s = _s(tmp_path)
+    now = time.time()
+    rid = s.add("dev", "关火", now + 1)
+    assert [r["id"] for r in s.due_all(now=now + 2)] == [rid]
+    s.mark_pushed(rid, now=now + 2)
+    assert s.due_all(now=now + 3) == []
+    assert [r["id"] for r in s.due_all(now=now + 200)] == [rid]
+
+
+def test_ack_clears_the_generated_line_and_push_marker(tmp_path):
+    s = _s(tmp_path)
+    base = (datetime.now() + timedelta(days=1)).replace(
+        hour=8, minute=0, second=0, microsecond=0
+    ).timestamp()
+    rid = s.add("dev", "起床", base, repeat="daily")
+    s.set_spoken_text(rid, "早上好，该起床了")
+    s.mark_pushed(rid, now=base - 1)
+    assert s.ack(rid, now=base + 5)
+    row = s.list_pending("dev")[0]
+    assert row["spoken_text"] is None
+    assert row["pushed_at"] is None
+
+
+def test_client_id_round_trip(tmp_path):
+    s = _s(tmp_path)
+    assert s.client_id("dev") == ""
+    s.set_client_id("dev", "GID_X@@@14_b5@@@x")
+    assert s.client_id("dev") == "GID_X@@@14_b5@@@x"
