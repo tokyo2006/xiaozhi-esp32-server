@@ -159,7 +159,7 @@ flowchart TD
 - `core/reminders/dispatcher.py`（新）：每 5 秒扫描；先给 60 秒内到期的提醒生成台词（LLM），再把已到期的推给网关；失败保持 pending。
 - `core/http_server.py`：启动/停止该后台任务。
 - `core/handle/textHandler/listenMessageHandler.py`：新增 `[reminder]` 分支，取该提醒的 `spoken_text`（没有就回退原文），走现有 `tts_one_sentence`，**不调 LLM**，也不写入用户对话历史。
-- 配置：`server.mqtt_gateway_api`（默认 `http://192.168.50.189:8007`）、`server.mqtt_signature_key`。
+- 配置：不用新增。复用已有的 `server.mqtt_gateway`（`host:1883`）推导出管理 API `http://host:8007`，密钥用现有的 `server.mqtt_signature_key`（签发设备 MQTT 密码用的同一个）；只有网关管理 API 不在 8007 时才需要 `server.mqtt_gateway_api` 覆盖。
 
 板端（`xgoduck_runtime_arduino`）：
 

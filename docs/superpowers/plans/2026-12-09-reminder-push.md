@@ -15,7 +15,8 @@
 - 不修改 MQTT 网关镜像。
 - 到期路径不调用 LLM。
 - `[reminder]` 消息格式：`[reminder] <id> <text>`（text 可为空）。
-- 网关鉴权：`sha256(本地日期 YYYY-MM-DD + MQTT_SIGNATURE_KEY)`，每次调用现算。
+- 网关鉴权：`sha256(本地日期 YYYY-MM-DD + server.mqtt_signature_key)`，每次调用现算；
+- 网关地址默认由 `server.mqtt_gateway`（host:1883）推导为 `http://host:8007`，不新增配置项。
 - 重复提醒 ACK 后必须清空 `spoken_text` 与 `pushed_at`。
 - 板端 vendor 补丁要能在上游同步后辨认（注释里标注来源）。
 

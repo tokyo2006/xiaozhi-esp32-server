@@ -112,3 +112,18 @@ def test_failed_writing_falls_back_to_the_reminder_text(tmp_path):
     asyncio.run(dispatcher.tick(now=now + 1))
 
     assert store.get(rid)["spoken_text"] == "喝水"
+
+
+def test_gateway_address_is_derived_from_the_existing_mqtt_config():
+    from core.reminders.dispatcher import _gateway
+    url, key = _gateway({"server": {"mqtt_gateway": "192.168.50.189:1883",
+                                    "mqtt_signature_key": "abc"}})
+    assert url == "http://192.168.50.189:8007"
+    assert key == "abc"
+
+
+def test_explicit_gateway_api_wins_over_the_derived_address():
+    from core.reminders.dispatcher import _gateway
+    url, _ = _gateway({"server": {"mqtt_gateway": "10.0.0.2:1883",
+                                  "mqtt_gateway_api": "http://10.0.0.9:9007/"}})
+    assert url == "http://10.0.0.9:9007"

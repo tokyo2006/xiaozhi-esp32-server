@@ -17,6 +17,7 @@ TAG = __name__
 logger = setup_logging()
 
 DEFAULT_GATEWAY = "http://192.168.50.189:8007"
+DEFAULT_API_PORT = 8007
 LINE_ATTEMPTS = 3
 LINE_RETRY_SECONDS = 30.0
 PUSH_TIMEOUT = 5.0
@@ -29,9 +30,22 @@ def auth_token(now: float, key: str) -> str:
 
 
 def _gateway(config: dict) -> tuple[str, str]:
+    """管理 API 地址与签名密钥。
+
+    设备的 MQTT 配置里已经有 `server.mqtt_gateway`（host:1883）和
+    `server.mqtt_signature_key`（签发设备密码用），管理 API 只是同一台
+    机器的另一个端口，所以默认从它们推导；`server.mqtt_gateway_api`
+    用来覆盖非默认端口。
+    """
     server = (config or {}).get("server") or {}
-    url = str(server.get("mqtt_gateway_api") or DEFAULT_GATEWAY).rstrip("/")
-    return url, str(server.get("mqtt_signature_key") or "")
+    key = str(server.get("mqtt_signature_key") or "")
+    url = str(server.get("mqtt_gateway_api") or "").rstrip("/")
+    if not url:
+        endpoint = str(server.get("mqtt_gateway") or "")
+        host = endpoint.rsplit(":", 1)[0] if ":" in endpoint else endpoint
+        if host:
+            url = f"http://{host}:{DEFAULT_API_PORT}"
+    return (url or DEFAULT_GATEWAY), key
 
 
 class ReminderDispatcher:
