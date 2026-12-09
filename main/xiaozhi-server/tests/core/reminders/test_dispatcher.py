@@ -1,7 +1,7 @@
 import asyncio
 import hashlib
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from core.reminders.dispatcher import ReminderDispatcher, auth_token
 from core.reminders.store import ReminderStore
@@ -145,3 +145,35 @@ def test_in_memory_config_wins_over_the_local_file():
                                "mqtt_signature_key": "from-file"})
     assert url == "http://10.0.0.3:8007"
     assert key == "memory"
+
+
+class AuthRetryClient:
+    def __init__(self):
+        self.tokens = []
+        self.statuses = [401, 200]
+
+    async def post(self, url, headers=None, json=None):
+        self.tokens.append(headers["Authorization"])
+        return FakeResponse(self.statuses[len(self.tokens) - 1])
+
+
+def test_a_401_from_a_timezone_skew_retries_with_the_utc_date(tmp_path):
+    store = _store(tmp_path)
+    now = (datetime.now() + timedelta(days=1)).replace(
+        hour=0, minute=30, second=0, microsecond=0).timestamp()
+    store.add("dev", "喝水", now + 1)
+    store.set_client_id("dev", "cid")
+    client = AuthRetryClient()
+    dispatcher = ReminderDispatcher(CONFIG, store, writer=_no_line, client=client)
+
+    asyncio.run(dispatcher.tick(now=now + 2))
+
+    assert len(client.tokens) == 2
+    assert client.tokens[0] != client.tokens[1]
+    assert store.due_all(now=now + 2) == []
+
+
+def test_utc_and_local_tokens_differ_only_across_the_date_boundary():
+    from core.reminders.dispatcher import auth_token
+    same_day = datetime(2026, 12, 9, 12, 0).timestamp()
+    assert auth_token(same_day, "k") == auth_token(same_day, "k", utc=True)

@@ -24,9 +24,14 @@ LINE_RETRY_SECONDS = 30.0
 PUSH_TIMEOUT = 5.0
 
 
-def auth_token(now: float, key: str) -> str:
-    """The gateway's daily token: sha256(local date + signature key)."""
-    day = datetime.fromtimestamp(now).strftime("%Y-%m-%d")
+def auth_token(now: float, key: str, *, utc: bool = False) -> str:
+    """The gateway's daily token: sha256(date + signature key).
+
+    网关镜像没有 tzdata，容器内日期按 UTC 走；服务端按本地时间。跨零点前后
+    两边日历日不同，所以调用方要两个都试。
+    """
+    stamp = datetime.utcfromtimestamp(now) if utc else datetime.fromtimestamp(now)
+    day = stamp.strftime("%Y-%m-%d")
     return hashlib.sha256((day + str(key or "")).encode()).hexdigest()
 
 
@@ -129,17 +134,21 @@ class ReminderDispatcher:
             },
         }
         target = f"{url}/api/commands/{client_id}"
-        headers = {"Authorization": "Bearer " + auth_token(now, key)}
-        try:
-            if self.client is None:
-                async with httpx.AsyncClient(timeout=httpx.Timeout(PUSH_TIMEOUT)) as own:
-                    response = await own.post(target, headers=headers, json=body)
-            else:
-                response = await self.client.post(target, headers=headers, json=body)
-            ok = 200 <= int(response.status_code) < 300
-        except Exception as exc:
-            logger.bind(tag=TAG).warning(f"推送提醒失败: {exc}")
-            return False
+        for attempt in (0, 1):
+            headers = {"Authorization": "Bearer " + auth_token(now, key, utc=attempt == 1)}
+            try:
+                if self.client is None:
+                    async with httpx.AsyncClient(timeout=httpx.Timeout(PUSH_TIMEOUT)) as own:
+                        response = await own.post(target, headers=headers, json=body)
+                else:
+                    response = await self.client.post(target, headers=headers, json=body)
+            except Exception as exc:
+                logger.bind(tag=TAG).warning(f"推送提醒失败: {exc}")
+                return False
+            if response.status_code != 401 or attempt:
+                break
+            logger.bind(tag=TAG).info("网关拒绝了本地日期 token，改用 UTC 日期重试")
+        ok = 200 <= int(response.status_code) < 300
         if not ok:
             logger.bind(tag=TAG).info(f"网关拒绝推送 {row['id']}: HTTP {response.status_code}")
         return ok
