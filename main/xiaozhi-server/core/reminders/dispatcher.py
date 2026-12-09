@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import os
 import time
 from datetime import datetime
 
@@ -29,23 +30,44 @@ def auth_token(now: float, key: str) -> str:
     return hashlib.sha256((day + str(key or "")).encode()).hexdigest()
 
 
-def _gateway(config: dict) -> tuple[str, str]:
+def _gateway(config: dict, local: dict | None = None) -> tuple[str, str]:
     """管理 API 地址与签名密钥。
 
     设备的 MQTT 配置里已经有 `server.mqtt_gateway`（host:1883）和
     `server.mqtt_signature_key`（签发设备密码用），管理 API 只是同一台
     机器的另一个端口，所以默认从它们推导；`server.mqtt_gateway_api`
     用来覆盖非默认端口。
+
+    控制台模式（read_config_from_api）会把 `server` 段裁到 5 个键，网关
+    相关只剩本地 `data/.config.yaml`，因此这里允许传入 local 覆盖，并在
+    缺省时直接读该文件。
     """
-    server = (config or {}).get("server") or {}
-    key = str(server.get("mqtt_signature_key") or "")
+    server = dict((config or {}).get("server") or {})
+    if local is None:
+        local = _local_server_config()
+    endpoint = str(server.get("mqtt_gateway") or local.get("mqtt_gateway") or "")
+    key = str(server.get("mqtt_signature_key") or local.get("mqtt_signature_key") or "")
     url = str(server.get("mqtt_gateway_api") or "").rstrip("/")
     if not url:
-        endpoint = str(server.get("mqtt_gateway") or "")
         host = endpoint.rsplit(":", 1)[0] if ":" in endpoint else endpoint
         if host:
             url = f"http://{host}:{DEFAULT_API_PORT}"
     return (url or DEFAULT_GATEWAY), key
+
+
+def _local_server_config(path: str | None = None) -> dict:
+    """本地 `data/.config.yaml` 的 server 段；控制台模式下的网关配置只在这里。"""
+    try:
+        import yaml
+
+        from config.config_loader import get_project_dir
+
+        target = path or os.path.join(get_project_dir(), "data/.config.yaml")
+        with open(target, "r", encoding="utf-8") as handle:
+            data = yaml.safe_load(handle) or {}
+        return data.get("server") or {}
+    except Exception:
+        return {}
 
 
 class ReminderDispatcher:

@@ -127,3 +127,21 @@ def test_explicit_gateway_api_wins_over_the_derived_address():
     url, _ = _gateway({"server": {"mqtt_gateway": "10.0.0.2:1883",
                                   "mqtt_gateway_api": "http://10.0.0.9:9007/"}})
     assert url == "http://10.0.0.9:9007"
+
+
+def test_gateway_falls_back_to_the_local_server_section():
+    from core.reminders.dispatcher import _gateway
+    url, key = _gateway({}, local={"mqtt_gateway": "10.0.0.2:1883",
+                                   "mqtt_signature_key": "from-file"})
+    assert url == "http://10.0.0.2:8007"
+    assert key == "from-file"
+
+
+def test_in_memory_config_wins_over_the_local_file():
+    from core.reminders.dispatcher import _gateway
+    url, key = _gateway({"server": {"mqtt_gateway": "10.0.0.3:1883",
+                                    "mqtt_signature_key": "memory"}},
+                        local={"mqtt_gateway": "10.0.0.2:1883",
+                               "mqtt_signature_key": "from-file"})
+    assert url == "http://10.0.0.3:8007"
+    assert key == "memory"
