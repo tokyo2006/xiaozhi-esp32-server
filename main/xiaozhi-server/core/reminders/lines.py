@@ -71,8 +71,11 @@ async def write_line(config: dict, text: str, due_at: float, *, now: float | Non
             {"role": "user", "content": _user_prompt(text, due_at, now)},
         ],
         "temperature": 0.8,
-        "max_tokens": 120,
+        "max_tokens": 200,
         "stream": False,
+        # deepseek-flash 默认会把 token 花在 reasoning_content 上，content 可能为空；
+        # 服务端自己的 LLM 调用也这么关（见 core/providers/llm/openai）。
+        "thinking": {"type": "disabled"},
     }
     url = str(settings["base_url"]).rstrip("/") + "/chat/completions"
     headers = {"Authorization": "Bearer " + str(settings["api_key"])}
