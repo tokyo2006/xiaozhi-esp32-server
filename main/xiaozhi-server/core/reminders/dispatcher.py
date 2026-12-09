@@ -22,6 +22,7 @@ DEFAULT_API_PORT = 8007
 LINE_ATTEMPTS = 3
 LINE_RETRY_SECONDS = 30.0
 PUSH_TIMEOUT = 5.0
+PUSH_RETRY_SECONDS = 60.0
 
 
 def auth_token(now: float, key: str, *, utc: bool = False) -> str:
@@ -77,7 +78,8 @@ def _local_server_config(path: str | None = None) -> dict:
 
 class ReminderDispatcher:
     def __init__(self, config: dict, store=None, *, interval: float = 5.0,
-                 lead: float = 60.0, now=time.time, writer=None, client=None):
+                 lead: float = 60.0, now=time.time, writer=None, client=None,
+                 private_config=None):
         self.config = config
         self.store = store or store_for(config)
         self.interval = interval
@@ -85,7 +87,29 @@ class ReminderDispatcher:
         self.now = now
         self.writer = writer or write_line
         self.client = client
+        self.private_config = private_config or self._fetch_private_config
         self._attempts: dict[str, tuple[int, float]] = {}
+        self._push_attempts: dict[str, float] = {}
+        self._llm_cache: dict[str, tuple[float, dict]] = {}
+
+    async def _fetch_private_config(self, device_id: str, client_id: str) -> dict:
+        """控制台模式下 LLM 配置是按设备下发的，全局配置里没有。"""
+        try:
+            from config.config_loader import get_private_config_from_api
+
+            return await get_private_config_from_api(self.config, device_id, client_id) or {}
+        except Exception as exc:
+            logger.bind(tag=TAG).warning(f"读取设备 LLM 配置失败: {exc}")
+            return {}
+
+    async def _llm_config(self, device_id: str, client_id: str) -> dict:
+        key = device_id.lower()
+        cached = self._llm_cache.get(key)
+        if cached and time.monotonic() - cached[0] < 300:
+            return cached[1]
+        cfg = await self.private_config(device_id, client_id)
+        self._llm_cache[key] = (time.monotonic(), cfg)
+        return cfg
 
     async def tick(self, now: float | None = None) -> None:
         now = self.now() if now is None else now
@@ -98,15 +122,17 @@ class ReminderDispatcher:
             attempts, last = self._attempts.get(rid, (0, 0.0))
             if attempts and now - last < LINE_RETRY_SECONDS:
                 continue
-            line = await self.writer(self.config, row["text"], row["due_at"], now=now)
+            device_id = row["device_id"]
+            config = await self._llm_config(device_id, self.store.client_id(device_id))
+            line = await self.writer(config or self.config, row["text"], row["due_at"], now=now)
             if line:
                 self.store.set_spoken_text(rid, line)
                 self._attempts.pop(rid, None)
                 continue
             attempts += 1
             self._attempts[rid] = (attempts, now)
-            if attempts >= LINE_ATTEMPTS:
-                # 写不出来就退回原文，保证到点仍然有话说。
+            # 没机会再试了（快到期）或已经试够次数：退回原文，保证到点有话说。
+            if attempts >= LINE_ATTEMPTS or row["due_at"] - now <= LINE_RETRY_SECONDS:
                 self.store.set_spoken_text(rid, row["text"])
                 self._attempts.pop(rid, None)
 
@@ -117,8 +143,13 @@ class ReminderDispatcher:
             if not client_id:
                 # 设备没上报过 MQTT 标识，交给板端轮询兜底。
                 continue
+            last_try = self._push_attempts.get(row["id"])
+            if last_try and now - last_try < PUSH_RETRY_SECONDS:
+                continue
+            self._push_attempts[row["id"]] = now
             if await self._push(url, key, client_id, row, now):
                 self.store.mark_pushed(row["id"], now)
+                self._push_attempts.pop(row["id"], None)
 
     async def _push(self, url: str, key: str, client_id: str, row: dict,
                     now: float) -> bool:

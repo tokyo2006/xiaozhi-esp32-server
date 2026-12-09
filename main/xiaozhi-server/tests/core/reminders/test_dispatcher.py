@@ -177,3 +177,53 @@ def test_utc_and_local_tokens_differ_only_across_the_date_boundary():
     from core.reminders.dispatcher import auth_token
     same_day = datetime(2026, 12, 9, 12, 0).timestamp()
     assert auth_token(same_day, "k") == auth_token(same_day, "k", utc=True)
+
+
+async def _private_config(_device, _client):
+    return {"selected_module": {"LLM": "L"},
+            "LLM": {"L": {"base_url": "https://api.deepseek.com", "api_key": "k",
+                          "model_name": "deepseek-flash"}}}
+
+
+def test_lines_use_the_device_llm_config(tmp_path):
+    store = _store(tmp_path)
+    now = time.time()
+    rid = store.add("dev", "喝水", now + 30)
+    seen = {}
+
+    async def writer(config, text, due_at, **_kwargs):
+        seen["config"] = config
+        return "早上好，该喝水了"
+
+    dispatcher = ReminderDispatcher(CONFIG, store, writer=writer,
+                                    client=FakeClient(200), private_config=_private_config)
+    asyncio.run(dispatcher.tick(now=now + 1))
+
+    assert seen["config"]["LLM"]["L"]["model_name"] == "deepseek-flash"
+    assert store.get(rid)["spoken_text"] == "早上好，该喝水了"
+
+
+class CountingClient:
+    def __init__(self):
+        self.calls = 0
+
+    async def post(self, url, headers=None, json=None):
+        self.calls += 1
+        return FakeResponse(500)
+
+
+def test_a_failed_push_is_not_retried_on_every_tick(tmp_path):
+    store = _store(tmp_path)
+    now = time.time()
+    store.add("dev", "喝水", now + 1)
+    store.set_client_id("dev", "cid")
+    client = CountingClient()
+    dispatcher = ReminderDispatcher(CONFIG, store, writer=_no_line, client=client,
+                                    private_config=_private_config)
+
+    asyncio.run(dispatcher.tick(now=now + 2))
+    asyncio.run(dispatcher.tick(now=now + 6))
+    assert client.calls == 1
+
+    asyncio.run(dispatcher.tick(now=now + 70))
+    assert client.calls == 2
