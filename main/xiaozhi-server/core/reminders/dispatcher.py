@@ -147,9 +147,10 @@ class ReminderDispatcher:
             if last_try and now - last_try < PUSH_RETRY_SECONDS:
                 continue
             self._push_attempts[row["id"]] = now
-            if await self._push(url, key, client_id, row, now):
-                self.store.mark_pushed(row["id"], now)
-                self._push_attempts.pop(row["id"], None)
+            # 先占坑：轮询每 20 秒来一次，若等到 POST 返回才写 pushed_at，
+            # 同一秒到达的 /due 会拿到同一条，板端两条投递互相拆台。
+            self.store.mark_pushed(row["id"], now)
+            await self._push(url, key, client_id, row, now)
 
     async def _push(self, url: str, key: str, client_id: str, row: dict,
                     now: float) -> bool:

@@ -59,7 +59,7 @@ def test_tick_pushes_due_reminder_with_id_and_text(tmp_path):
     assert store.due_all(now=now + 2) == []
 
 
-def test_gateway_error_keeps_the_reminder_pending(tmp_path):
+def test_gateway_error_keeps_the_reminder_pending_for_a_later_retry(tmp_path):
     store = _store(tmp_path)
     now = time.time()
     store.add("dev", "喝水", now + 1)
@@ -69,7 +69,9 @@ def test_gateway_error_keeps_the_reminder_pending(tmp_path):
 
     asyncio.run(dispatcher.tick(now=now + 2))
 
-    assert [r["text"] for r in store.due_all(now=now + 2)] == ["喝水"]
+    # 推送先占坑，短时间内不再重复投递；窗口过后仍未送达则重试。
+    assert store.due_all(now=now + 2) == []
+    assert [r["text"] for r in store.due_all(now=now + 130)] == ["喝水"]
 
 
 def test_push_is_skipped_until_the_device_reports_a_client_id(tmp_path):
@@ -225,5 +227,5 @@ def test_a_failed_push_is_not_retried_on_every_tick(tmp_path):
     asyncio.run(dispatcher.tick(now=now + 6))
     assert client.calls == 1
 
-    asyncio.run(dispatcher.tick(now=now + 70))
+    asyncio.run(dispatcher.tick(now=now + 130))
     assert client.calls == 2
