@@ -160,19 +160,33 @@ class AuthRetryClient:
 
 
 def test_a_401_from_a_timezone_skew_retries_with_the_utc_date(tmp_path):
-    store = _store(tmp_path)
-    now = (datetime.now() + timedelta(days=1)).replace(
-        hour=0, minute=30, second=0, microsecond=0).timestamp()
-    store.add("dev", "喝水", now + 1)
-    store.set_client_id("dev", "cid")
-    client = AuthRetryClient()
-    dispatcher = ReminderDispatcher(CONFIG, store, writer=_no_line, client=client)
+    import os
+    import time as _time
+    # 固定本地时区：CI 跑在 UTC，不固定的话「本地日期」与「UTC 日期」相同，
+    # 两个 token 会一样，这条测试在本地过、在 CI 挂。
+    original_tz = os.environ.get("TZ")
+    os.environ["TZ"] = "Asia/Shanghai"
+    _time.tzset()
+    try:
+        store = _store(tmp_path)
+        now = (datetime.now() + timedelta(days=1)).replace(
+            hour=0, minute=30, second=0, microsecond=0).timestamp()
+        store.add("dev", "喝水", now + 1)
+        store.set_client_id("dev", "cid")
+        client = AuthRetryClient()
+        dispatcher = ReminderDispatcher(CONFIG, store, writer=_no_line, client=client)
 
-    asyncio.run(dispatcher.tick(now=now + 2))
+        asyncio.run(dispatcher.tick(now=now + 2))
 
-    assert len(client.tokens) == 2
-    assert client.tokens[0] != client.tokens[1]
-    assert store.due_all(now=now + 2) == []
+        assert len(client.tokens) == 2
+        assert client.tokens[0] != client.tokens[1]
+        assert store.due_all(now=now + 2) == []
+    finally:
+        if original_tz is None:
+            os.environ.pop("TZ", None)
+        else:
+            os.environ["TZ"] = original_tz
+        _time.tzset()
 
 
 def test_utc_and_local_tokens_differ_only_across_the_date_boundary():
