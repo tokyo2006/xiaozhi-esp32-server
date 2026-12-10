@@ -242,7 +242,9 @@ class MemoryProvider(MemoryProviderBase):
         if self.retention_days <= 0:
             return
         now = time.monotonic()
-        if now - self._last_prune < 3600:
+        # 0 表示从未清理过：不能用 now - 0 < 3600 判断，否则刚启动的机器
+        # （monotonic 还不到 1 小时）会一直跳过清理，CI 上就是这样挂的。
+        if self._last_prune and now - self._last_prune < 3600:
             return
         self._last_prune = now
         self._store.prune(self.retention_days)
