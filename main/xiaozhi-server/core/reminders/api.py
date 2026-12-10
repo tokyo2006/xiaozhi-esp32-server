@@ -2,36 +2,26 @@
 
 from __future__ import annotations
 
-import os
-
 from aiohttp import web
 
-from config.config_loader import get_project_dir
 from config.logger import setup_logging
-from core.reminders.store import ReminderStore
+from core.reminders.paths import store_for
 
 TAG = __name__
 logger = setup_logging()
 
 
-def _store(config: dict) -> ReminderStore:
-    cfg = (config or {}).get("Memory", {})
-    name = ((config or {}).get("selected_module") or {}).get("Memory")
-    if not name or not isinstance(cfg.get(name), dict):
-        name = next((k for k, v in cfg.items() if isinstance(v, dict)), None)
-    path = (cfg.get(name) or {}).get("db_path") or "data/chat_memory.db"
-    if not os.path.isabs(path):
-        path = os.path.join(get_project_dir(), path)
-    return ReminderStore(path)
-
-
 def register_reminder_routes(app: web.Application, config: dict, store=None) -> None:
-    reminder_store = store or _store(config)
+    reminder_store = store or store_for(config)
 
     async def due(request: web.Request):
         device_id = request.query.get("device_id", "").strip()
         if not device_id:
             return web.json_response({"error": "device_id required"}, status=400)
+        client_id = request.query.get("client_id", "").strip()
+        if client_id:
+            # 板端上报 MQTT 标识，服务端才能主动推送；轮询本身仍是兜底。
+            reminder_store.set_client_id(device_id, client_id)
         rows = reminder_store.due(device_id)
         return web.json_response(
             {

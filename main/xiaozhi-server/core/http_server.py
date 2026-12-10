@@ -6,6 +6,7 @@ from config.logger import setup_logging
 from core.api.ota_handler import OTAHandler
 from core.api.vision_handler import VisionHandler
 from core.reminders.api import register_reminder_routes
+from core.reminders.dispatcher import ReminderDispatcher
 
 TAG = __name__
 
@@ -80,6 +81,10 @@ class SimpleHttpServer:
 
                 # 定时提醒到期接口
                 register_reminder_routes(app, self.config)
+
+                # 到期前写台词、到点主动推送；推送失败由设备轮询兜底。
+                self.reminder_dispatcher = ReminderDispatcher(self.config)
+                asyncio.create_task(self.reminder_dispatcher.run())
 
                 # 运行服务
                 runner = web.AppRunner(app)

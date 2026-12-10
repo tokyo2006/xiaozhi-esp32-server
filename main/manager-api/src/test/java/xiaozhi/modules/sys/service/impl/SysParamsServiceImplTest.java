@@ -8,6 +8,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import xiaozhi.common.constant.Constant;
+import xiaozhi.common.redis.RedisUtils;
 import xiaozhi.modules.agent.service.AgentPluginMappingService;
 import xiaozhi.modules.sys.dao.SysParamsDao;
 import xiaozhi.modules.sys.redis.SysParamsRedis;
@@ -19,7 +20,8 @@ class SysParamsServiceImplTest {
         SysParamsRedis sysParamsRedis = mock(SysParamsRedis.class);
         AgentPluginMappingService pluginMappingService = mock(AgentPluginMappingService.class);
         SysParamsDao sysParamsDao = mock(SysParamsDao.class);
-        SysParamsServiceImpl service = new SysParamsServiceImpl(sysParamsRedis, pluginMappingService);
+        SysParamsServiceImpl service = new SysParamsServiceImpl(
+                sysParamsRedis, pluginMappingService, mock(RedisUtils.class));
         ReflectionTestUtils.setField(service, "baseDao", sysParamsDao);
 
         String currentConfig = "{\"features\":{\"addressBook\":{\"enabled\":true}}}";

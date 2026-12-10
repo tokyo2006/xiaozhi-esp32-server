@@ -38,6 +38,7 @@ import org.mockito.InOrder;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.annotation.Transactional;
 
+import xiaozhi.common.redis.RedisUtils;
 import xiaozhi.common.utils.JsonUtils;
 import xiaozhi.common.exception.RenException;
 import xiaozhi.modules.agent.Enums.AgentSnapshotField;
@@ -1081,6 +1082,7 @@ class AgentSnapshotServiceImplTest {
         AgentSnapshotService snapshotService = mock(AgentSnapshotService.class);
         AgentServiceImpl service = new AgentServiceImpl(agentDao, null, null, null, null, null, null, null,
                 null, null, contextProviderService, null, correctWordFileService, snapshotService);
+        ReflectionTestUtils.setField(service, "redisUtils", mock(RedisUtils.class));
         ReflectionTestUtils.setField(service, "baseDao", agentDao);
 
         String agentId = "agent-id";
@@ -1115,6 +1117,7 @@ class AgentSnapshotServiceImplTest {
         AgentSnapshotService snapshotService = mock(AgentSnapshotService.class);
         AgentServiceImpl service = new AgentServiceImpl(agentDao, null, null, null, null, null, null, null,
                 null, null, contextProviderService, null, correctWordFileService, snapshotService);
+        ReflectionTestUtils.setField(service, "redisUtils", mock(RedisUtils.class));
         ReflectionTestUtils.setField(service, "baseDao", agentDao);
 
         String agentId = "agent-id";
@@ -1151,6 +1154,7 @@ class AgentSnapshotServiceImplTest {
         AgentSnapshotService snapshotService = mock(AgentSnapshotService.class);
         AgentServiceImpl service = new AgentServiceImpl(agentDao, null, timbreService, null, null, null,
                 pluginMappingService, null, templateService, providerService, null, null, null, snapshotService);
+        ReflectionTestUtils.setField(service, "redisUtils", mock(RedisUtils.class));
         ReflectionTestUtils.setField(service, "baseDao", agentDao);
 
         AgentTemplateEntity template = new AgentTemplateEntity();
