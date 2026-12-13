@@ -1366,9 +1366,14 @@ class ConnectionHandler:
                             cs = str(parsed.get("speaker") or "").strip()
                     except (json.JSONDecodeError, TypeError, ValueError):
                         pass
-            if cs and cs != UNKNOWN_SPEAKER_NAME and cs not in self.system_introduced_speakers:
-                self.system_introduced_speakers.add(cs)
-                speaker_for_system = cs
+            # 声纹没识别出来时用人脸兜底（识别失败 face_name 为 None，不影响）
+            if not cs and self.face_name:
+                cs = self.face_name
+            if cs and cs != UNKNOWN_SPEAKER_NAME:
+                # 人脸身份每轮都注入（同一个人不会换），声纹仍只首轮注入
+                if cs not in self.system_introduced_speakers or cs == self.face_name:
+                    self.system_introduced_speakers.add(cs)
+                    speaker_for_system = cs
 
             if self.intent_type == "function_call" and functions is not None:
                 # 使用支持functions的streaming接口
