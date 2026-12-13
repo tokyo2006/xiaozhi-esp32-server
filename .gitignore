@@ -182,6 +182,7 @@ main/manager-web/.webpack_cache/
 main/xiaozhi-server/mysql
 uploadfile
 *.json
+!provenance/fork-guards.json
 .vscode
 .cursor
  

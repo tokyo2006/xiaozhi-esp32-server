@@ -39,6 +39,8 @@ jobs:
           # data/ 在 .gitignore 里，只能由这一步现造
           mkdir -p data
           printf '{}\n' > data/.config.yaml
+      - name: Check fork guards
+        run: python3 tools/check-fork-guards.py
       - name: Run tests
         working-directory: main/xiaozhi-server
         run: |

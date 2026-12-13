@@ -1,0 +1,162 @@
+{
+  "note": "Fork features that must survive an upstream merge (xinnan-tech/xiaozhi-esp32-server). tools/check-fork-guards.py fails when any entry is missing.",
+  "guards": [
+    {
+      "name": "music-playback-guard",
+      "file": "main/xiaozhi-server/core/handle/receiveAudioHandle.py",
+      "contains": [
+        "playing_long_audio"
+      ],
+      "reason": "设备播放期间会持续上行原始麦克风，非服务端 AEC 时必须丢弃，否则会把音乐识别成提问"
+    },
+    {
+      "name": "long-audio-flag",
+      "file": "main/xiaozhi-server/core/providers/tts/base.py",
+      "contains": [
+        "playing_long_audio"
+      ],
+      "reason": "点播歌曲走 Action.RECORD，不经过 client_is_speaking，需要单独的长期播放标记"
+    },
+    {
+      "name": "music-loudness",
+      "file": "main/xiaozhi-server/core/utils/util.py",
+      "contains": [
+        "target_dbfs"
+      ],
+      "reason": "曲库响度差 5-10dB，太响的歌会盖住唤醒词"
+    },
+    {
+      "name": "music-plugin",
+      "exists": "main/xiaozhi-server/plugins_func/functions/play_server_music.py",
+      "reason": "家庭音乐服务器点播插件"
+    },
+    {
+      "name": "music-transcode",
+      "file": "main/xiaozhi-server/plugins_func/functions/play_server_music.py",
+      "contains": [
+        "stream_format"
+      ],
+      "reason": "请求 mp3 转码，避免下载 56MB 无损文件"
+    },
+    {
+      "name": "husohan-file-queue",
+      "file": "main/xiaozhi-server/core/providers/tts/huoshan_double_stream.py",
+      "contains": [
+        "ContentType.FILE"
+      ],
+      "reason": "音乐文件复用 TTS 推流管线"
+    },
+    {
+      "name": "huoshan-api-key",
+      "file": "main/xiaozhi-server/core/providers/tts/huoshan_double_stream.py",
+      "contains": [
+        "X-Api-Key"
+      ],
+      "reason": "火山新版控制台只有 API Key，没有 appid/access_token"
+    },
+    {
+      "name": "xunfei-stream-asr",
+      "exists": "main/xiaozhi-server/core/providers/asr/xunfei_stream.py",
+      "reason": "讯飞流式识别 spark_asr_v2（res_id/format/eos 参数）"
+    },
+    {
+      "name": "console-cache-evict-params",
+      "file": "main/manager-api/src/main/java/xiaozhi/modules/sys/service/impl/SysParamsServiceImpl.java",
+      "contains": [
+        "getServerConfigKey"
+      ],
+      "reason": "参数保存后清 server:config，否则控制台改了不生效"
+    },
+    {
+      "name": "console-cache-evict-models",
+      "file": "main/manager-api/src/main/java/xiaozhi/modules/model/service/impl/ModelConfigServiceImpl.java",
+      "contains": [
+        "getServerConfigKey"
+      ],
+      "reason": "模型保存后清缓存"
+    },
+    {
+      "name": "console-cache-evict-agent",
+      "file": "main/manager-api/src/main/java/xiaozhi/modules/agent/service/impl/AgentServiceImpl.java",
+      "contains": [
+        "getServerConfigKey"
+      ],
+      "reason": "智能体保存后清缓存"
+    },
+    {
+      "name": "local-merge-patch",
+      "file": "main/xiaozhi-server/config/config_loader.py",
+      "contains": [
+        "_local_plugins",
+        "voiceprint"
+      ],
+      "reason": "数据库模式合并本地 faces/voiceprint/自定义工具"
+    },
+    {
+      "name": "tool-merge-patch",
+      "file": "main/xiaozhi-server/core/connection.py",
+      "contains": [
+        "_local_plugins"
+      ],
+      "reason": "把本地自定义工具并入服务端 plugin 列表"
+    },
+    {
+      "name": "reminder-dispatcher",
+      "exists": "main/xiaozhi-server/core/reminders/dispatcher.py",
+      "reason": "到点主动推送（/api/commands 调 MQTT 网关）"
+    },
+    {
+      "name": "reminder-speak-branch",
+      "file": "main/xiaozhi-server/core/handle/textHandler/listenMessageHandler.py",
+      "contains": [
+        "[reminder]"
+      ],
+      "reason": "设备收到的提醒用提前写好的台词播报"
+    },
+    {
+      "name": "reminder-dispatcher-start",
+      "file": "main/xiaozhi-server/core/http_server.py",
+      "contains": [
+        "ReminderDispatcher"
+      ],
+      "reason": "HTTP 服务启动时拉起推送任务"
+    },
+    {
+      "name": "reminder-prune-first-run",
+      "file": "main/xiaozhi-server/core/providers/memory/mem_rag_history/mem_rag_history.py",
+      "contains": [
+        "_last_prune and now - self._last_prune"
+      ],
+      "reason": "首次清理不能被 monotonic<3600 的哨兵挡住"
+    },
+    {
+      "name": "face-recognition-client",
+      "exists": "main/xiaozhi-server/core/utils/face_recognition.py",
+      "reason": "声纹识别不到时，用 duck-vision 的人脸结果兜底说话人身份"
+    },
+    {
+      "name": "face-speaker-fallback",
+      "file": "main/xiaozhi-server/core/connection.py",
+      "contains": [
+        "if not cs and self.face_name"
+      ],
+      "reason": "声纹为空时把人脸名字当说话人"
+    },
+    {
+      "name": "face-per-turn-injection",
+      "file": "main/xiaozhi-server/core/connection.py",
+      "contains": [
+        "cs == self.face_name"
+      ],
+      "reason": "人脸身份每轮注入（声纹仍只首轮）"
+    },
+    {
+      "name": "face-identity-question",
+      "file": "main/xiaozhi-server/core/connection.py",
+      "contains": [
+        "人脸识别结果"
+      ],
+      "reason": "问『我是谁』时把人脸结果写进用户消息，避免模型瞎猜"
+    }
+  ]
+}
