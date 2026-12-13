@@ -85,6 +85,15 @@ DIRECT_ANSWER_TOOL = {
 }
 
 
+IDENTITY_QUERY_HINTS = ("我是谁", "知道我是谁", "认得我", "认识我", "听不见我是谁",
+                        "听得出我是谁", "猜猜我是谁", "还记得我是谁")
+
+
+def wants_identity(query: str) -> bool:
+    """身份类问题：即使本轮已经不是第一次识别到这个人，也要重新注入名字。"""
+    return any(hint in (query or "") for hint in IDENTITY_QUERY_HINTS)
+
+
 class ConnectionHandler:
     def __init__(
             self,
@@ -1369,9 +1378,12 @@ class ConnectionHandler:
             # 声纹没识别出来时用人脸兜底（识别失败 face_name 为 None，不影响）
             if not cs and self.face_name:
                 cs = self.face_name
+            identity_question = wants_identity(query)
             if cs and cs != UNKNOWN_SPEAKER_NAME:
-                # 人脸身份每轮都注入（同一个人不会换），声纹仍只首轮注入
-                if cs not in self.system_introduced_speakers or cs == self.face_name:
+                # 人脸身份每轮都注入（同一个人不会换）；声纹默认只首轮。
+                # 但用户明确问"我是谁"时必须重新注入，否则模型只能靠历史猜。
+                if (cs not in self.system_introduced_speakers or cs == self.face_name
+                        or identity_question):
                     self.system_introduced_speakers.add(cs)
                     speaker_for_system = cs
 
