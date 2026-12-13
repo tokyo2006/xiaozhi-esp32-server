@@ -301,6 +301,7 @@ Intent:
       - web_search                  # 联网搜索
       - get_weather
       - recall_memory               # 回查历史对话
+      - get_lunar                   # 农历/黄历详情（宜忌、干支、节气）
       - set_reminder                # 定时提醒
       - start_tracking              # 视觉跟随
       - stop_tracking
