@@ -201,3 +201,4 @@ sherpa-onnx-kws-zipformer-wenetspeech-3.3M-2024-01-01.tar.bz2
 
 # CAM++ speaker embedding model (downloaded, 28MB)
 main/xiaozhi-server/models/speaker/
+!main/test-voice/**/*.json
