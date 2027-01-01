@@ -138,7 +138,8 @@
       "name": "face-speaker-fallback",
       "file": "main/xiaozhi-server/core/connection.py",
       "contains": [
-        "if not cs and self.face_name"
+        "face_name = getattr(self, \"face_name\", None)",
+        "if not cs and face_name:"
       ],
       "reason": "声纹为空时把人脸名字当说话人"
     },
@@ -146,7 +147,8 @@
       "name": "face-per-turn-injection",
       "file": "main/xiaozhi-server/core/connection.py",
       "contains": [
-        "cs == self.face_name"
+        "cs == face_name",
+        "identity_question"
       ],
       "reason": "人脸身份每轮注入（声纹仍只首轮）"
     },
